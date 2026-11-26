@@ -2,7 +2,8 @@ import struct
 import unittest
 from pathlib import Path
 
-from simulador.isa.preprocesador import ErrorEnsamblador, preprocesar
+from simulador.isa.errores import ErrorEnsamblador
+from simulador.isa.preprocesador import preprocesar
 
 EJEMPLOS = Path(__file__).resolve().parent.parent / "ejemplos"
 

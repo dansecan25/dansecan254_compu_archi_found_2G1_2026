@@ -1,7 +1,8 @@
 import unittest
 
 from simulador.nucleo.memoria import ErrorMemoria, Memoria
-from simulador.nucleo.registros import BancoRegistros, con_signo_32, identificar_registro
+from simulador.nucleo.registros import BancoRegistros, identificar_registro
+from utils.bits import con_signo
 
 
 class PruebasRegistros(unittest.TestCase):
@@ -29,7 +30,7 @@ class PruebasRegistros(unittest.TestCase):
         regs = BancoRegistros()
         regs.escribir(5, -1)
         self.assertEqual(regs.leer(5), 0xFFFFFFFF)
-        self.assertEqual(con_signo_32(regs.leer(5)), -1)
+        self.assertEqual(con_signo(regs.leer(5)), -1)
 
 
 class PruebasMemoria(unittest.TestCase):

@@ -7,14 +7,17 @@ resaltar cuando está activo en el ciclo actual (especificación, punto 4).
 
 import tkinter as tk
 
-FONDO = "#1A1A1A"
-BLOQUE = "#3A3A3A"
-BLOQUE_ACTIVO = "#4A6A4A"
-BORDE = "#5A5A5A"
-CABLE = "#4A4A4A"
-RESALTADO = "#6ADA6A"
-TEXTO = "#FFFFFF"
-TEXTO_PUERTO = "#888888"
+from constants.interfaz import (
+    BLOQUE,
+    BLOQUE_ACTIVO,
+    BORDE,
+    CABLE,
+    FUENTE_BLOQUE,
+    FUENTE_PUERTO,
+    RESALTADO,
+    TEXTO,
+    TEXTO_PUERTO,
+)
 
 Punto = tuple[int, int]
 
@@ -43,7 +46,7 @@ class Bloque:
         self.etiqueta = etiqueta
         self.id_forma = self._dibujar()
         canvas.create_text(x + ancho // 2, y + alto // 2, text=etiqueta, fill=TEXTO,
-                           font=("Arial", 9, "bold"), justify="center")
+                           font=FUENTE_BLOQUE, justify="center")
 
     def _dibujar(self) -> int:
         return self.canvas.create_rectangle(self.x, self.y, self.x + self.ancho, self.y + self.alto,
@@ -64,7 +67,7 @@ class Bloque:
         }[lado]
 
     def _etiquetar_puerto(self, x: int, y: int, texto: str) -> None:
-        self.canvas.create_text(x, y, text=texto, fill=TEXTO_PUERTO, font=("Arial", 6))
+        self.canvas.create_text(x, y, text=texto, fill=TEXTO_PUERTO, font=FUENTE_PUERTO)
 
 
 class ALU(Bloque):

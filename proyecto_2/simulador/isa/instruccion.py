@@ -8,7 +8,7 @@ y nunca vuelven a interpretar texto.
 from dataclasses import dataclass, field
 
 # Clases de instrucción: definen qué unidad de hardware usa en EX y, por
-# tanto, su latencia (simulador/latencias.py) y su ruta en el diagrama.
+# tanto, su latencia (constants/latencias.py) y su ruta en el diagrama.
 CLASES = (
     "alu",      # RV32I aritméticas/lógicas, lui, auipc
     "mul",      # RV32M mul*

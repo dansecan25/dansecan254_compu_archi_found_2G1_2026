@@ -12,28 +12,30 @@ Las secciones que no son de texto ni de datos (.debug_*, .note.*, etc.) se
 descartan completas.
 
 Esta pasada no codifica instrucciones: solo las separa en mnemónico y
-operandos. La codificación (greencard) la hace la segunda pasada.
+operandos. La segunda pasada (ensamblador.py) las codifica.
 """
 
 import re
 from dataclasses import dataclass, field
 
+from constants.ensamblador import (
+    DIRECTIVAS_ALINEACION,
+    DIRECTIVAS_CADENA,
+    DIRECTIVAS_CADENA_SIN_NULO,
+    DIRECTIVAS_RELLENO,
+    DIRECTIVAS_SECCION,
+    PREFIJO_TEXTO,
+    PREFIJOS_DATOS,
+    SECCION_DATOS,
+    SECCION_IGNORADA,
+    SECCION_TEXTO,
+    TAMANO_DIRECTIVA,
+)
+from simulador.isa.errores import ErrorEnsamblador
+from utils.bits import alinear, sin_signo
+
 _ETIQUETA = re.compile(r"\s*([A-Za-z_.$][\w.$]*):")
-_SIMBOLO = re.compile(r"[A-Za-z_.$][\w.$]*")
-
-TAMANO_DIRECTIVA = {
-    ".byte": 1,
-    ".half": 2, ".short": 2, ".2byte": 2,
-    ".word": 4, ".long": 4, ".4byte": 4,
-    ".quad": 8, ".dword": 8, ".8byte": 8,
-}
-_PREFIJOS_DATOS = (".data", ".sdata", ".rodata", ".srodata", ".bss", ".sbss")
-
-
-class ErrorEnsamblador(Exception):
-    def __init__(self, numero_linea: int, mensaje: str):
-        super().__init__(f"Línea {numero_linea}: {mensaje}")
-        self.numero_linea = numero_linea
+SIMBOLO = re.compile(r"[A-Za-z_.$][\w.$]*")
 
 
 @dataclass
@@ -46,7 +48,7 @@ class LineaInstruccion:
 
 @dataclass
 class Reubicacion:
-    """Palabra de datos que contiene la dirección de un símbolo (p. ej. tablas de switch)."""
+    """Dato que contiene la dirección de un símbolo (p. ej. tablas de switch)."""
     desplazamiento: int    # dentro del segmento de datos
     tamano: int
     simbolo: str
@@ -65,19 +67,18 @@ class ProgramaFuente:
 def preprocesar(fuente: str) -> ProgramaFuente:
     programa = ProgramaFuente()
     pendientes: list[str] = []    # etiquetas que esperan saber su segmento
-    seccion = None                # 'texto', 'datos', 'ignorar' o None (vista filtrada)
+    seccion = None                # None = vista filtrada, sin directivas de sección
 
     for numero, linea in enumerate(fuente.splitlines(), start=1):
         linea = _quitar_comentario(linea).strip()
 
-        if linea.startswith("."):
-            nombre = linea.split(None, 1)[0]
-            if nombre in (".text", ".data", ".bss", ".rodata", ".section"):
-                seccion = _clasificar_seccion(linea)
-                pendientes.clear()
-                continue
+        primera_palabra = linea.split(None, 1)[0] if linea else ""
+        if primera_palabra in DIRECTIVAS_SECCION:
+            seccion = _clasificar_seccion(linea)
+            pendientes.clear()
+            continue
 
-        if seccion == "ignorar":
+        if seccion == SECCION_IGNORADA:
             continue
 
         while (m := _ETIQUETA.match(linea)):
@@ -98,14 +99,29 @@ def preprocesar(fuente: str) -> ProgramaFuente:
     return programa
 
 
+def separar_operandos(texto: str) -> list[str]:
+    """Separa por comas que no estén dentro de una cadena entre comillas."""
+    operandos, actual, en_cadena = [], [], False
+    for i, caracter in enumerate(texto):
+        if caracter == '"' and (i == 0 or texto[i - 1] != "\\"):
+            en_cadena = not en_cadena
+        if caracter == "," and not en_cadena:
+            operandos.append("".join(actual).strip())
+            actual = []
+        else:
+            actual.append(caracter)
+    operandos.append("".join(actual).strip())
+    return [o for o in operandos if o]
+
+
 def _clasificar_seccion(linea: str) -> str:
     partes = linea.replace(",", " ").split()
     nombre = partes[1].strip('"') if partes[0] == ".section" and len(partes) > 1 else partes[0]
-    if nombre.startswith(".text"):
-        return "texto"
-    if nombre.startswith(_PREFIJOS_DATOS):
-        return "datos"
-    return "ignorar"
+    if nombre.startswith(PREFIJO_TEXTO):
+        return SECCION_TEXTO
+    if nombre.startswith(PREFIJOS_DATOS):
+        return SECCION_DATOS
+    return SECCION_IGNORADA
 
 
 def _instruccion(programa: ProgramaFuente, linea: str, pendientes: list[str], numero: int) -> None:
@@ -114,7 +130,7 @@ def _instruccion(programa: ProgramaFuente, linea: str, pendientes: list[str], nu
     pendientes.clear()
 
     partes = linea.split(None, 1)
-    operandos = [op.strip() for op in partes[1].split(",")] if len(partes) > 1 else []
+    operandos = separar_operandos(partes[1]) if len(partes) > 1 else []
     programa.instrucciones.append(
         LineaInstruccion(numero, partes[0].lower(), operandos, " ".join(linea.split()))
     )
@@ -124,37 +140,36 @@ def _directiva(programa: ProgramaFuente, linea: str, pendientes: list[str], nume
                seccion: str | None) -> None:
     partes = linea.split(None, 1)
     nombre = partes[0]
-    argumentos = _separar_argumentos(partes[1]) if len(partes) > 1 else []
-    datos = programa.datos
+    argumentos = separar_operandos(partes[1]) if len(partes) > 1 else []
 
-    if nombre in (".p2align", ".align", ".balign"):
-        # En texto no aplica: la segunda pasada decide tamaños (extensión C).
-        if seccion == "datos":
-            alineacion = int(argumentos[0], 0)
-            _alinear(datos, alineacion if nombre == ".balign" else 1 << alineacion)
+    if nombre in DIRECTIVAS_ALINEACION:
+        # En texto no aplica: la segunda pasada decide el tamaño de cada instrucción.
+        if seccion == SECCION_DATOS:
+            exponente_o_bytes = int(argumentos[0], 0)
+            _rellenar_hasta(programa.datos, exponente_o_bytes if nombre == ".balign" else 1 << exponente_o_bytes)
         return
 
     if nombre in TAMANO_DIRECTIVA:
         tamano = TAMANO_DIRECTIVA[nombre]
         if pendientes:
-            _alinear(datos, tamano)  # la vista filtrada pierde los .p2align
+            _rellenar_hasta(programa.datos, tamano)  # la vista filtrada pierde los .p2align
         _asignar_datos(programa, pendientes)
         for argumento in argumentos:
             _emitir_valor(programa, argumento, tamano, numero)
         return
 
-    if nombre in (".zero", ".space"):
+    if nombre in DIRECTIVAS_RELLENO:
         _asignar_datos(programa, pendientes)
         relleno = int(argumentos[1], 0) if len(argumentos) > 1 else 0
-        datos.extend(bytes([relleno & 0xFF]) * int(argumentos[0], 0))
+        programa.datos.extend(bytes([sin_signo(relleno, 8)]) * int(argumentos[0], 0))
         return
 
-    if nombre in (".asciz", ".string", ".ascii"):
+    if nombre in DIRECTIVAS_CADENA:
         _asignar_datos(programa, pendientes)
         for argumento in argumentos:
-            datos.extend(_decodificar_cadena(argumento, numero))
-            if nombre != ".ascii":
-                datos.append(0)
+            programa.datos.extend(_decodificar_cadena(argumento, numero))
+            if nombre not in DIRECTIVAS_CADENA_SIN_NULO:
+                programa.datos.append(0)
         return
 
     # .globl, .type, .size, .file, .loc, .cfi_*, .attribute, .ident, .addrsig...:
@@ -171,15 +186,15 @@ def _emitir_valor(programa: ProgramaFuente, argumento: str, tamano: int, numero:
     try:
         valor = int(argumento, 0)
     except ValueError:
-        if not _SIMBOLO.fullmatch(argumento):
+        if not SIMBOLO.fullmatch(argumento):
             raise ErrorEnsamblador(numero, f"Expresión de datos no soportada: '{argumento}'") from None
         programa.reubicaciones.append(Reubicacion(len(programa.datos), tamano, argumento, numero))
         valor = 0
-    programa.datos.extend((valor & ((1 << (8 * tamano)) - 1)).to_bytes(tamano, "little"))
+    programa.datos.extend(sin_signo(valor, 8 * tamano).to_bytes(tamano, "little"))
 
 
-def _alinear(datos: bytearray, alineacion: int) -> None:
-    datos.extend(bytes(-len(datos) % alineacion))
+def _rellenar_hasta(datos: bytearray, alineacion: int) -> None:
+    datos.extend(bytes(alinear(len(datos), alineacion) - len(datos)))
 
 
 def _decodificar_cadena(argumento: str, numero: int) -> bytes:
@@ -197,17 +212,3 @@ def _quitar_comentario(linea: str) -> str:
         elif caracter == "#" and not en_cadena:
             return linea[:i]
     return linea
-
-
-def _separar_argumentos(texto: str) -> list[str]:
-    argumentos, actual, en_cadena = [], [], False
-    for i, caracter in enumerate(texto):
-        if caracter == '"' and (i == 0 or texto[i - 1] != "\\"):
-            en_cadena = not en_cadena
-        if caracter == "," and not en_cadena:
-            argumentos.append("".join(actual).strip())
-            actual = []
-        else:
-            actual.append(caracter)
-    argumentos.append("".join(actual).strip())
-    return [a for a in argumentos if a]

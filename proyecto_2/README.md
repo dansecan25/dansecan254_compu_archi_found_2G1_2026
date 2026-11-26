@@ -27,18 +27,20 @@ python3 -m unittest discover -s tests -t .
 proyecto_2/
 ├── docs/                   especificación, greencard, plan de trabajo
 ├── ejemplos/               programas .c y su salida de GodBolt (vista filtrada y completa)
+├── constants/              tablas y valores fijos: ISA, mapa de memoria, latencias, colores
+├── utils/                  funciones puras compartidas (manejo de bits)
 ├── simulador/
-│   ├── nucleo/             registros, memoria, programa ensamblado
-│   ├── isa/                instrucción, preprocesador, ensamblador, semántica por extensión
-│   ├── procesadores/       base.py + los cuatro modelos
-│   └── latencias.py        latencia por elemento de hardware (ps)
+│   ├── nucleo/             registros, memoria, programa ensamblado, temporización
+│   ├── isa/                preprocesador, ensamblador, (de)codificador, semántica por extensión
+│   └── procesadores/       base.py + los cuatro modelos
 ├── interfaz/               ventanas tkinter y diagramas
-└── tests/
+└── tests/                  incluye tests/datos/ con codificaciones de referencia de clang
 ```
 
 ## Convenciones
 
-- Código, comentarios y commits en español.
+- Código y comentarios en español. Commits con etiqueta: `[ADD]`, `[UPDATE]`, `[FIX]`, `[CONFIG]`, `[REMOVE]`.
+- Nada de números mágicos ni cadenas repetidas: van en `constants/`. Funciones puras compartidas en `utils/`.
 - Ningún procesador interpreta texto: todos reciben `Instruccion` del ensamblador.
 - La semántica de cada instrucción vive una sola vez en `simulador/isa/`.
 - La interfaz solo consume `Instantanea` y `Metricas`; no hay archivos de log intermedios.

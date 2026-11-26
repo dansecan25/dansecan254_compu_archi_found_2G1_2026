@@ -20,6 +20,7 @@ flotantes llegan como bits de 64). El resultado es:
 from collections.abc import Callable
 
 from simulador.isa.instruccion import Instruccion
+from utils.bits import MASCARA_32
 
 FuncionSemantica = Callable[[Instruccion, int, int, int], int]
 
@@ -46,3 +47,10 @@ def calcular(ins: Instruccion, a: int = 0, b: int = 0, c: int = 0) -> int:
 
 def soportadas() -> frozenset[str]:
     return frozenset(_TABLA)
+
+
+def objetivo_salto(ins: Instruccion, a: int) -> int:
+    """Dirección destino de un branch/jal (pc + imm) o de jalr ((rs1 + imm) con bit 0 en cero)."""
+    if ins.mnemonico == "jalr":
+        return (a + ins.imm) & MASCARA_32 & ~1
+    return (ins.pc + ins.imm) & MASCARA_32
