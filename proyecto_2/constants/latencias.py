@@ -2,13 +2,16 @@
 
 El periodo de reloj sale de aquí, no de un número fijo de ciclos:
   * uniciclo:   la ruta más lenta de todas las clases de instrucción.
-  * multiciclo: el elemento más lento de una fase.
+  * multiciclo: la fase más lenta de la ruta de datos base; las unidades
+                largas (mul/div) ocupan varios ciclos en EX.
   * segmentado: la etapa más lenta + el registro de segmentación.
 
 Valores base: Patterson & Hennessy, "Computer Organization and Design,
 RISC-V Edition", sección 4.6 (tiempos por unidad funcional).
 PENDIENTE (tarea D7): justificar cada valor con el estado del arte.
 """
+
+from constants.procesadores import ID, IF, MEM, WB
 
 MEMORIA_INSTRUCCIONES = "memoria_instrucciones"
 LECTURA_REGISTROS = "banco_registros_lectura"
@@ -27,14 +30,24 @@ LATENCIAS_PS = {
     ESCRITURA_REGISTROS: 100,
 }
 
-# Elementos en serie que recorre cada clase de instrucción (ruta crítica).
-RUTA_POR_CLASE = {
-    "alu":    (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, ALU, ESCRITURA_REGISTROS),
-    "mul":    (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, MUL_DIV, ESCRITURA_REGISTROS),
-    "div":    (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, MUL_DIV, ESCRITURA_REGISTROS),
-    "load":   (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, ALU, MEMORIA_DATOS, ESCRITURA_REGISTROS),
-    "store":  (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, ALU, MEMORIA_DATOS),
-    "branch": (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, ALU),
-    "jump":   (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS, ALU, ESCRITURA_REGISTROS),
-    "system": (MEMORIA_INSTRUCCIONES, LECTURA_REGISTROS),
+# Elemento de hardware que determina la duración de cada fase.
+ELEMENTO_POR_FASE = {
+    IF: MEMORIA_INSTRUCCIONES,
+    ID: LECTURA_REGISTROS,
+    MEM: MEMORIA_DATOS,
+    WB: ESCRITURA_REGISTROS,
 }
+
+ELEMENTO_EX_POR_CLASE = {
+    "alu": ALU,
+    "mul": MUL_DIV,
+    "div": MUL_DIV,
+    "load": ALU,
+    "store": ALU,
+    "branch": ALU,
+    "jump": ALU,
+}
+
+# No fijan el reloj multiciclo: si tardan más que el periodo, ocupan varios
+# ciclos en EX, como en los procesadores multiciclo reales.
+UNIDADES_LARGAS = (MUL_DIV,)

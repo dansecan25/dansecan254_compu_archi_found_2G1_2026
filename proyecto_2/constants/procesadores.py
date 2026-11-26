@@ -1,6 +1,7 @@
 """Etapas, eventos y unidades de hardware que comparten procesadores e interfaz."""
 
-ETAPAS = ("IF", "ID", "EX", "MEM", "WB")
+IF, ID, EX, MEM, WB = "IF", "ID", "EX", "MEM", "WB"
+ETAPAS = (IF, ID, EX, MEM, WB)
 
 # Eventos que un procesador puede reportar en un ciclo. La interfaz permite
 # "ejecutar hasta" cualquiera de ellos (especificación, punto 9).
@@ -13,6 +14,19 @@ EVENTOS = (
 )
 
 LIMITE_CICLOS = 1_000_000   # evita colgar la interfaz con un ciclo infinito
+
+# Fases que recorre cada clase de instrucción. Es la máquina de estados del
+# multiciclo y, recorrida de corrido, la ruta del uniciclo.
+FASES_POR_CLASE = {
+    "alu":    (IF, ID, EX, WB),
+    "mul":    (IF, ID, EX, WB),
+    "div":    (IF, ID, EX, WB),
+    "load":   (IF, ID, EX, MEM, WB),
+    "store":  (IF, ID, EX, MEM),
+    "branch": (IF, ID, EX),
+    "jump":   (IF, ID, EX, WB),     # WB escribe la dirección de retorno en rd
+    "system": (IF, ID),
+}
 
 # Bloques del diagrama. Los diagramas usan exactamente estos nombres.
 PC = "pc"
@@ -29,16 +43,39 @@ MUX_ALU = "mux_alu"
 MUX_WB = "mux_wb"
 MUX_PC = "mux_pc"
 
-_BUSQUEDA = (PC, MEMORIA_INSTRUCCIONES, SUMADOR_PC, CONTROL, BANCO_REGISTROS)
+# Bloques que usa cada fase, comunes a todas las clases (EX depende de la clase).
+UNIDADES_POR_FASE = {
+    IF:  frozenset((PC, MEMORIA_INSTRUCCIONES, SUMADOR_PC)),
+    ID:  frozenset((CONTROL, BANCO_REGISTROS)),
+    MEM: frozenset((MEMORIA_DATOS,)),
+    WB:  frozenset((BANCO_REGISTROS, MUX_WB)),
+}
 
-# Bloques que usa cada clase de instrucción en la ruta de datos uniciclo.
-UNIDADES_POR_CLASE = {
-    "alu":    frozenset(_BUSQUEDA + (EXTENSOR_SIGNO, MUX_ALU, ALU, MUX_WB)),
-    "mul":    frozenset(_BUSQUEDA + (MUL_DIV, MUX_WB)),
-    "div":    frozenset(_BUSQUEDA + (MUL_DIV, MUX_WB)),
-    "load":   frozenset(_BUSQUEDA + (EXTENSOR_SIGNO, MUX_ALU, ALU, MEMORIA_DATOS, MUX_WB)),
-    "store":  frozenset(_BUSQUEDA + (EXTENSOR_SIGNO, MUX_ALU, ALU, MEMORIA_DATOS)),
-    "branch": frozenset(_BUSQUEDA + (EXTENSOR_SIGNO, ALU, SUMADOR_SALTO, MUX_PC)),
-    "jump":   frozenset(_BUSQUEDA + (EXTENSOR_SIGNO, ALU, SUMADOR_SALTO, MUX_PC, MUX_WB)),
-    "system": frozenset(_BUSQUEDA),
+_CALCULO_CON_INMEDIATO = frozenset((EXTENSOR_SIGNO, MUX_ALU, ALU))
+_CALCULO_DE_SALTO = frozenset((EXTENSOR_SIGNO, ALU, SUMADOR_SALTO, MUX_PC))
+
+UNIDADES_EX_POR_CLASE = {
+    "alu":    _CALCULO_CON_INMEDIATO,
+    "mul":    frozenset((MUL_DIV,)),
+    "div":    frozenset((MUL_DIV,)),
+    "load":   _CALCULO_CON_INMEDIATO,
+    "store":  _CALCULO_CON_INMEDIATO,
+    "branch": _CALCULO_DE_SALTO,
+    "jump":   _CALCULO_DE_SALTO,
+}
+
+# Registros internos del multiciclo: guardan el resultado de una fase para la
+# siguiente (Patterson & Hennessy, ruta de datos multiciclo).
+REGISTRO_INSTRUCCION = "registro_instruccion"   # IR
+REGISTRO_A = "registro_a"
+REGISTRO_B = "registro_b"
+REGISTRO_SALIDA_ALU = "registro_salida_alu"     # ALUOut
+REGISTRO_DATO_MEMORIA = "registro_dato_memoria" # MDR
+
+REGISTROS_INTERNOS_POR_FASE = {
+    IF:  frozenset((REGISTRO_INSTRUCCION,)),
+    ID:  frozenset((REGISTRO_A, REGISTRO_B)),
+    EX:  frozenset((REGISTRO_SALIDA_ALU,)),
+    MEM: frozenset((REGISTRO_DATO_MEMORIA,)),
+    WB:  frozenset(),
 }

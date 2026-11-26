@@ -12,8 +12,9 @@ reescrito sobre el ensamblador y la semántica compartidos. Corrige:
   * errores tragados por 'except Exception' que detenían la ejecución en silencio.
 """
 
-from constants.procesadores import ETAPAS, UNIDADES_POR_CLASE
+from constants.procesadores import ETAPAS
 from simulador.isa import semantica
+from simulador.nucleo.ruta_datos import unidades_de_clase
 from simulador.nucleo.temporizacion import periodo_uniciclo
 from simulador.procesadores.base import Instantanea, Procesador
 
@@ -49,4 +50,4 @@ class Uniciclo(Procesador):
         self.metricas.tiempo_ps += self.periodo_ps
         self.terminado = self._es_fin(siguiente) or ins.mnemonico in ("ecall", "ebreak")
         # En uniciclo la instrucción ocupa todas las etapas en el mismo ciclo.
-        return self._instantanea(dict.fromkeys(ETAPAS, ins.texto), UNIDADES_POR_CLASE[ins.clase])
+        return self._instantanea(dict.fromkeys(ETAPAS, ins.texto), unidades_de_clase(ins.clase))
