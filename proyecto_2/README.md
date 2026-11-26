@@ -13,6 +13,22 @@ que ejecuta directamente el ensamblador que genera GodBolt con
 - Python 3.11 o superior
 - tkinter (en Ubuntu/Debian: `sudo apt install python3-tk`)
 
+## Ejecutar
+
+Desde la raíz del repositorio (una sola vez):
+
+```bash
+sudo apt install python3-tk      # tkinter no se instala con pip
+python3 -m venv .venv
+```
+
+Desde `proyecto_2/`:
+
+```bash
+source ../.venv/bin/activate
+python3 main.py
+```
+
 ## Pruebas
 
 Desde `proyecto_2/`:

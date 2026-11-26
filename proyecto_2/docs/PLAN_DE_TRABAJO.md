@@ -86,7 +86,7 @@ Repositorio: `dansecan25_compu_archi_found_2G7_2026/proyecto_2`.
 | `Front/processor_components.py` (bloques y cables) | `interfaz/componentes_graficos.py` | **Hecho en la base** (limpio, sin código muerto) |
 | Diagrama de `Front/vista_uniciclo.py` | `interfaz/vista_uniciclo.py` | D5 (Daniel) |
 | Diagrama y FSM de `Front/vista_multiciclo.py` | `interfaz/vista_multiciclo.py` | D6 (Daniel) |
-| Diseño de ventana y paleta oscura de `Front/mainMenu.py` | `interfaz/app.py` | Y1 (Yherland) |
+| Diseño de ventana y paleta oscura de `Front/mainMenu.py` | `interfaz/app.py` | D10 (Daniel) |
 | Programas de riesgos de `Simulador/main.py` | `ejemplos/riesgos_*.s` (con nombres ABI) | Y8 (Yherland) |
 | Notas de latencias de `latencias_config.py` | `constants/latencias.py` (en ps, con referencias) | D7 (Daniel) |
 
@@ -139,7 +139,7 @@ Nombres de `unidades_activas` (para que los diagramas coincidan):
 ## 4. División de tareas
 
 Daniel tiene **uniciclo y multiciclo** (y el ensamblador, que los necesita
-primero). Yherland tiene **los dos segmentados** y la interfaz principal.
+primero) y la interfaz principal. Yherland tiene **los dos segmentados** y su vista.
 La semántica de la ISA se reparte **por extensión** para que cada quien
 trabaje en archivos distintos y no haya conflictos de merge.
 
@@ -167,6 +167,11 @@ clase, registros internos y unidades largas de varios ciclos; mismo resultado qu
 en los programas de GodBolt). D4 tiene los puntos de enganche en `isa/compresion.py`.
 Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagramas (y la vista de la FSM).
 
+**Reasignación (26/11):** la ventana principal y las métricas (antes Y1 y Y2) pasan a
+Daniel como D10 y D11; Yherland se queda con los segmentados, su vista y F/D/A/Zicsr.
+Base de D10/D11 y D8 hecha: `interfaz/app.py`, `interfaz/sesion.py` (lógica sin tkinter,
+probada), `interfaz/panel_procesador.py`, `interfaz/vista_estado.py`, `main.py`.
+
 | ID | Tarea | Archivos | Depende de |
 |---|---|---|---|
 | D1 | Ensamblador, 2.ª pasada: pseudoinstrucciones (`li`, `mv`, `not`, `neg`, `j`, `jr`, `ret`, `call`, `tail`, `nop`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `blez`, `bgez`, `bltz`, `bgtz`, `bgt`, `ble`, `bgtu`, `bleu`, `la`, `lla`, `fmv.*`, `fneg.*`, `fabs.*`, `frflags`, `fsflags`, `frrm`, `fsrm`, `csrr`, `csrw`…), `%hi`/`%lo`/`%pcrel_hi`/`%pcrel_lo`, codificación R/I/S/B/U/J/R4, entrada en `main` | `isa/ensamblador.py`, `isa/codificacion.py` | base |
@@ -177,14 +182,14 @@ Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagra
 | D6 | **Multiciclo** (FSM IF→ID→EX→MEM→WB, ciclos por clase) + diagrama y FSM | `procesadores/multiciclo.py`, `interfaz/vista_multiciclo.py` | D5 |
 | D7 | Latencias de **todas** las unidades (incl. mul/div/FPU) con referencias del estado del arte | `constants/latencias.py` | — |
 | D8 | Widgets de registros (x y f, con nombre ABI) y de memoria (0 → última celda) | `interfaz/vista_estado.py` | base |
+| D10 | Ventana principal: editor (pegar o abrir `.s`), errores con número de línea, selector de **dos** procesadores, controles: paso, a ritmo (slider), todo, **hasta evento** (combo con `EVENTOS`) | `interfaz/app.py`, `interfaz/sesion.py`, `main.py` | base |
+| D11 | Métricas en dos columnas (ciclos, CPI, tiempo total, stalls/flushes/adelantamientos) + **historial de las últimas 10 ejecuciones × 2** | `interfaz/panel_procesador.py`, `interfaz/app.py` | D10 |
 | D9 | Arnés de validación: compila programas C en GodBolt y compara el resultado final de los 4 procesadores | `tests/test_godbolt.py`, `ejemplos/` | D5 |
 
 ### Yherland
 
 | ID | Tarea | Archivos | Depende de |
 |---|---|---|---|
-| Y1 | Ventana principal: editor (pegar o abrir `.s`), errores con número de línea, selector de **dos** procesadores, controles: paso, a ritmo (slider), todo, **hasta evento** (combo con `EVENTOS`). Al inicio con un procesador falso (como el de `tests/test_procesador_base.py`) | `interfaz/app.py`, `main.py` | base |
-| Y2 | Métricas en dos columnas (ciclos, CPI, tiempo total, stalls/flushes/adelantamientos) + **historial de las últimas 10 ejecuciones × 2** | `interfaz/metricas.py` | Y1 |
 | Y3 | Semántica RV32F + RV32D (NaN-boxing, `fcvt`, `fmadd`, comparaciones, `fclass`) | `isa/rv32f.py`, `isa/rv32d.py` | base |
 | Y4 | Semántica RV32A + Zicsr (`fflags`, `frm`, `fcsr`, `cycle`, `instret`) | `isa/rv32a.py`, `isa/zicsr.py` | base |
 | Y5 | Núcleo segmentado común: IF/ID/EX/MEM/WB, registros de segmentación, salto resuelto en EX, flush | `procesadores/segmentado.py` | base (+ D2/D3 para correr programas reales) |
@@ -197,7 +202,7 @@ Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagra
 
 | Entregable | Responsable | Nota |
 |---|---|---|
-| Mockups de ventanas | Yherland (Y1), revisa Daniel | **Atrasado** (era semana 1): hacerlo el 25/11, validar con el profesor |
+| Mockups de ventanas | Daniel (D10), revisa Yherland | **Atrasado** (era semana 1): hacerlo el 25/11, validar con el profesor |
 | Diagrama general (usuario → módulos) | Daniel | Basado en la sección 3 de este plan |
 | Bitácora en Overleaf (15 %) | Ambos, **cada día** | Entrada propia por día; nunca más de 2 días después |
 | Propuesta de investigación (15 %) | Secciones 1–2: Daniel · 3–4: Yherland · 5: ambos | Sin código fuente; pseudocódigo o diagramas |
@@ -209,11 +214,11 @@ Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagra
 
 | Día | Daniel | Yherland |
 |---|---|---|
-| **Mar 24/11** | Base (8 commits) → merge a `development` | Clonar, instalar `python3-tk`, leer la base, rama `feature/interfaz-principal` |
-| **Mié 25/11** | D1: pseudoinstrucciones + RV32I/M a binario | Mockups · Y1: ventana, editor, selector |
-| **Jue 26/11** | D1: `%hi/%lo`, F/D/A a binario · D3 | Y1: controles con procesador falso · Y3 inicio |
-| **Vie 27/11** | D2: decodificador · D3 terminado | Y3: F/D · Y2: métricas + historial |
-| **Sáb 28/11** | D5: uniciclo + diagrama | Y4 · Y5: núcleo segmentado |
+| **Mar 24/11** | Base (8 commits) → merge a `development` | Clonar, instalar `python3-tk`, leer la base, rama `feature/segmentado` |
+| **Mié 25/11** | D1: pseudoinstrucciones + RV32I/M a binario | Y3: F/D |
+| **Jue 26/11** | D1: `%hi/%lo`, F/D/A a binario · D3 | Y3: F/D · Y4 inicio |
+| **Vie 27/11** | D2: decodificador · D3 terminado | Y4: A + Zicsr |
+| **Sáb 28/11** | D5: uniciclo + diagrama | Y5: núcleo segmentado |
 | **Dom 29/11** | D4: extensión C · D8 | Y6: stalls |
 | **Lun 30/11** | D6: multiciclo + FSM | Y7: adelantamiento |
 | **Mar 1/12** | D7: latencias con referencias · D9 | Y8: vista del pipeline · Y9: ejemplos |
@@ -260,6 +265,6 @@ git tag -a proyecto2-v1.0 -m "Proyecto Grupal 2" && git push --follow-tags
 |---|---|
 | RV32GC es grande (~200 instrucciones con C) | Prioridad: lo que emite clang. I+M primero (D3), luego F/D (Y3), A/Zicsr al final; `semantica.soportadas()` permite reportar faltantes |
 | Llamadas a biblioteca (`printf`, `malloc`) en el C del profesor | Preguntarle al profesor **esta semana** si las usará; si sí, simular `ecall` mínimos |
-| Yherland espera el decodificador para correr programas reales | Y1/Y2/Y3/Y4 no dependen de él; Y5 se prueba con `Instruccion` construidas a mano |
+| Yherland espera el decodificador para correr programas reales | Y3/Y4 no dependen de él; Y5 se prueba con `Instruccion` construidas a mano |
 | Periodo uniciclo dominado por `div`/`fdiv` | Documentarlo en la bitácora y comparar contra multiciclo en la defensa |
 | Sin `python3-tk` no se puede abrir la interfaz | `sudo apt install python3-tk`; el simulador y sus pruebas no dependen de tkinter |

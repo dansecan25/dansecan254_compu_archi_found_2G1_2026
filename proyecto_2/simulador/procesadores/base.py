@@ -55,6 +55,7 @@ class Metricas:
 
 class Procesador(ABC):
     nombre = ""   # lo define cada subclase; se muestra en el selector de la interfaz
+    periodo_ps = 0   # lo fija cada subclase a partir de constants.latencias
 
     def __init__(self):
         self.programa: Programa | None = None
