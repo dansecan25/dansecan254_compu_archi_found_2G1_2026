@@ -162,8 +162,10 @@ Merge a `development` → Yherland ya puede crear su rama.
 
 **Avance (26/11):** D1 (RV32I/M), D2 y D3 hechos y validados contra 95 codificaciones
 reales de clang; D5 hecho en su lógica (`procesadores/uniciclo.py`, ejecuta programas de
-GodBolt de punta a punta). D4 tiene los puntos de enganche en `isa/compresion.py`.
-Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5: el diagrama.
+GodBolt de punta a punta). D6 hecho en su lógica (`procesadores/multiciclo.py`: FSM por
+clase, registros internos y unidades largas de varios ciclos; mismo resultado que el uniciclo
+en los programas de GodBolt). D4 tiene los puntos de enganche en `isa/compresion.py`.
+Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagramas (y la vista de la FSM).
 
 | ID | Tarea | Archivos | Depende de |
 |---|---|---|---|

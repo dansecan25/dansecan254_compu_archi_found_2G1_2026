@@ -15,6 +15,9 @@ EVENTOS = (
 
 LIMITE_CICLOS = 1_000_000   # evita colgar la interfaz con un ciclo infinito
 
+# Instrucciones que detienen la simulación (no hay sistema operativo que las atienda).
+MNEMONICOS_FIN = ("ecall", "ebreak")
+
 # Fases que recorre cada clase de instrucción. Es la máquina de estados del
 # multiciclo y, recorrida de corrido, la ruta del uniciclo.
 FASES_POR_CLASE = {
@@ -71,6 +74,14 @@ REGISTRO_A = "registro_a"
 REGISTRO_B = "registro_b"
 REGISTRO_SALIDA_ALU = "registro_salida_alu"     # ALUOut
 REGISTRO_DATO_MEMORIA = "registro_dato_memoria" # MDR
+
+REGISTROS_INTERNOS = (
+    REGISTRO_INSTRUCCION,
+    REGISTRO_A,
+    REGISTRO_B,
+    REGISTRO_SALIDA_ALU,
+    REGISTRO_DATO_MEMORIA,
+)
 
 REGISTROS_INTERNOS_POR_FASE = {
     IF:  frozenset((REGISTRO_INSTRUCCION,)),

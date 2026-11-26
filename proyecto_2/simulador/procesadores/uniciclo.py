@@ -48,6 +48,6 @@ class Uniciclo(Procesador):
         self.pc = siguiente
         self.metricas.instrucciones += 1
         self.metricas.tiempo_ps += self.periodo_ps
-        self.terminado = self._es_fin(siguiente) or ins.mnemonico in ("ecall", "ebreak")
+        self.terminado = self._termina(ins, siguiente)
         # En uniciclo la instrucción ocupa todas las etapas en el mismo ciclo.
         return self._instantanea(dict.fromkeys(ETAPAS, ins.texto), unidades_de_clase(ins.clase))

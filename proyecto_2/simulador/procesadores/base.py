@@ -11,11 +11,11 @@ a memoria, escribir el resultado) viven aquí para no repetirlas.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from constants.isa import ACCESO_MEMORIA
 from constants.memoria import DIRECCION_FIN, PILA_INICIAL, TAMANO_MEMORIA
-from constants.procesadores import LIMITE_CICLOS
+from constants.procesadores import LIMITE_CICLOS, MNEMONICOS_FIN
 from constants.registros import REGISTRO_RA, REGISTRO_SP
 from simulador.isa.instruccion import Instruccion
 from simulador.nucleo.memoria import Memoria
@@ -35,6 +35,8 @@ class Instantanea:
     etapas: dict[str, str | None]
     unidades_activas: frozenset[str]      # bloques del diagrama a resaltar (punto 4)
     eventos: tuple[str, ...] = ()
+    # Solo multiciclo: IR, A, B, ALUOut y MDR (nombre del bloque -> valor).
+    registros_internos: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -125,8 +127,13 @@ class Procesador(ABC):
         """main hizo 'ret' o la ejecución pasó la última instrucción."""
         return pc == DIRECCION_FIN or pc == self.programa.fin_texto
 
+    def _termina(self, ins: Instruccion, siguiente: int) -> bool:
+        """Al completar ins: ¿se detiene la simulación?"""
+        return self._es_fin(siguiente) or ins.mnemonico in MNEMONICOS_FIN
+
     def _instantanea(self, etapas: dict[str, str | None], unidades: frozenset[str],
-                     eventos: tuple[str, ...] = ()) -> Instantanea:
+                     eventos: tuple[str, ...] = (),
+                     internos: dict[str, int] | None = None) -> Instantanea:
         return Instantanea(
             ciclo=self.metricas.ciclos,
             tiempo_ps=self.metricas.tiempo_ps,
@@ -136,4 +143,5 @@ class Procesador(ABC):
             etapas=etapas,
             unidades_activas=unidades,
             eventos=eventos,
+            registros_internos=dict(internos or {}),
         )
