@@ -23,6 +23,15 @@ from simulador.nucleo.programa import Programa
 from simulador.nucleo.registros import BancoRegistros
 
 
+@dataclass(frozen=True)
+class EstadoFSM:
+    """Solo multiciclo: en qué estado está la máquina y cuánto le falta (lo dibuja la FSM)."""
+    fase: str
+    clase: str          # define el camino por la FSM (constants.procesadores.FASES_POR_CLASE)
+    ciclo: int          # ciclo dentro de la fase, desde 1
+    ciclos: int         # ciclos que dura la fase (más de 1 en unidades largas)
+
+
 @dataclass
 class Instantanea:
     """Todo lo visible al usuario después de un ciclo (especificación, punto 11)."""
@@ -37,6 +46,7 @@ class Instantanea:
     eventos: tuple[str, ...] = ()
     # Solo multiciclo: IR, A, B, ALUOut y MDR (nombre del bloque -> valor).
     registros_internos: dict[str, int] = field(default_factory=dict)
+    fsm: EstadoFSM | None = None
 
 
 @dataclass
@@ -134,7 +144,8 @@ class Procesador(ABC):
 
     def _instantanea(self, etapas: dict[str, str | None], unidades: frozenset[str],
                      eventos: tuple[str, ...] = (),
-                     internos: dict[str, int] | None = None) -> Instantanea:
+                     internos: dict[str, int] | None = None,
+                     fsm: EstadoFSM | None = None) -> Instantanea:
         return Instantanea(
             ciclo=self.metricas.ciclos,
             tiempo_ps=self.metricas.tiempo_ps,
@@ -145,4 +156,5 @@ class Procesador(ABC):
             unidades_activas=unidades,
             eventos=eventos,
             registros_internos=dict(internos or {}),
+            fsm=fsm,
         )

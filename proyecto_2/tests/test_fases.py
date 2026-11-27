@@ -9,7 +9,7 @@ from constants.procesadores import (
     SUMADOR_PC, SUMADOR_SALTO,
 )
 from constants.procesadores import MUL_DIV as BLOQUE_MUL_DIV
-from simulador.nucleo.ruta_datos import unidades_de_clase, unidades_de_fase_multiciclo
+from simulador.nucleo.ruta_datos import transiciones_fsm, unidades_de_clase, unidades_de_fase_multiciclo
 from simulador.nucleo.temporizacion import (
     ciclos_de_fase, ciclos_por_instruccion, latencia_ruta, periodo_multiciclo, periodo_uniciclo,
 )
@@ -44,6 +44,21 @@ class PruebasFases(unittest.TestCase):
         self.assertIn(REGISTRO_SALIDA_ALU, unidades_de_fase_multiciclo("load", EX))
         self.assertNotIn(MEMORIA_DATOS, unidades_de_fase_multiciclo("load", EX))
         self.assertIn(MEMORIA_DATOS, unidades_de_fase_multiciclo("load", MEM))
+
+
+class PruebasFSM(unittest.TestCase):
+    def test_cada_clase_recorre_sus_fases_y_vuelve_a_if(self):
+        aristas = transiciones_fsm()
+        for clase, fases in FASES_POR_CLASE.items():
+            for arista in zip(fases, fases[1:] + (IF,)):
+                self.assertIn(clase, aristas[arista])
+
+    def test_vueltas_a_if(self):
+        aristas = transiciones_fsm()
+        self.assertEqual(aristas[("ID", "IF")], ("system",))
+        self.assertEqual(aristas[("EX", "IF")], ("branch",))
+        self.assertEqual(aristas[("MEM", "IF")], ("store",))
+        self.assertEqual(set(aristas[("WB", "IF")]), {"alu", "mul", "div", "load", "jump"})
 
 
 class PruebasTemporizacion(unittest.TestCase):

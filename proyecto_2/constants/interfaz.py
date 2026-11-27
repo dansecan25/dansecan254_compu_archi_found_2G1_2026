@@ -1,30 +1,50 @@
-"""Paleta y tipografía de la interfaz (heredada del proyecto anterior)."""
+"""Paleta y tipografía de la interfaz.
 
+Una sola paleta para toda la interfaz: la de Front/vista_uniciclo.py y
+Front/vista_multiciclo.py del proyecto anterior (cada archivo tenía su copia).
+"""
+
+# Fondos
 FONDO = "#1A1A1A"
-BLOQUE = "#3A3A3A"
-BLOQUE_ACTIVO = "#4A6A4A"
-BORDE = "#5A5A5A"
-CABLE = "#4A4A4A"
-RESALTADO = "#6ADA6A"
-TEXTO = "#FFFFFF"
-TEXTO_PUERTO = "#888888"
-
-FUENTE_BLOQUE = ("Arial", 9, "bold")
-FUENTE_PUERTO = ("Arial", 6)
-TEXTO_SECUNDARIO = "#AAAAAA"
-ERROR = "#E06060"
+FONDO_PANEL = "#222222"      # marcos del diagrama, registros y memoria
+FONDO_BARRA = "#2A2A2A"      # barras de estado y de controles
+CAMPO = "#252525"            # editor y tablas
 ETAPA_VACIA = "#2A2A2A"
-CAMPO = "#252525"            # fondo del editor y de las tablas
+
+# Bloques y cables del diagrama
+BLOQUE = "#2E2E2E"
+BLOQUE_ACTIVO = "#2D5A8A"
+BORDE = "#3A3A3A"
+CABLE = "#4A4A4A"
+RESALTADO = "#5AADDD"        # borde de bloques activos, cables activos, valores destacados
+CONTROL_GUIONES = (3, 3)     # líneas de señales de control
+
+# Texto
+TEXTO = "#DDDDDD"
+TEXTO_ACTIVO = "#FFFFFF"
+TEXTO_INACTIVO = "#777777"
+TEXTO_SECUNDARIO = "#999999"
+TEXTO_PISTA = "#555555"
+TEXTO_PUERTO = "#888888"
+VERDE = "#5ACD8A"            # registros distintos de cero
+NARANJA = "#E0934A"          # registro interno escrito en este ciclo
+ERROR = "#E06060"
 SELECCION = "#3A5A7A"
 
-FUENTE_TITULO = ("Arial", 13, "bold")
-FUENTE_NORMAL = ("Arial", 10)
+FUENTE_BLOQUE = ("Courier", 9)
+FUENTE_BLOQUE_ACTIVO = ("Courier", 9, "bold")
+FUENTE_PUERTO = ("Courier", 7)
+FUENTE_PEQUENA = ("Courier", 8)
+FUENTE_VALOR = ("Courier", 9, "bold")
+FUENTE_MARCO = ("Courier", 9, "bold")
+FUENTE_TITULO = ("Courier", 12, "bold")
+FUENTE_NORMAL = ("Courier", 10)
 FUENTE_CODIGO = ("DejaVu Sans Mono", 10)
 
 # Ventana principal
 TITULO_VENTANA = "Simulador RISC-V RV32GC"
-FRACCION_PANTALLA = 0.9      # la ventana ocupa este porcentaje de la pantalla
-ANCHO_EDITOR = 48            # en caracteres
+FRACCION_PANTALLA = 0.92     # la ventana ocupa este porcentaje de la pantalla
+ANCHO_EDITOR = 40            # en caracteres
 TIPOS_ARCHIVO = (("Ensamblador RISC-V", "*.s *.S *.asm"), ("Todos", "*"))
 
 # Ejecución a ritmo (especificación 9b): milisegundos reales entre ciclos.

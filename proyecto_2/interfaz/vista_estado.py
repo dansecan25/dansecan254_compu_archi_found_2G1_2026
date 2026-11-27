@@ -1,13 +1,20 @@
-"""Tablas de registros y de memoria (especificación 11d y 11e, tarea D8).
+"""Registros y memoria (especificación 11d y 11e, tarea D8).
 
-Solo actualizan las filas que cambiaron: la memoria puede tener miles de
-palabras (la pila empieza al final) y redibujarla entera en cada ciclo
-volvería lenta la ejecución a ritmo.
+Migrado de _build_regs/_build_mem de Front/vista_uniciclo.py. Corrige:
+  * solo mostraba x0-x31 por número, sin nombre ABI ni registros f;
+  * los valores salían de buscar "= valor → xN" en el log, así que una
+    escritura con otro formato (p. ej. lw) no aparecía;
+  * la memoria se listaba por celda (addr*4), no por dirección de byte.
+
+Solo se actualiza lo que cambió: la memoria puede tener miles de palabras
+(la pila empieza al final) y redibujarla entera en cada ciclo volvería
+lenta la ejecución a ritmo.
 """
 
 import tkinter as tk
 from tkinter import ttk
 
+from constants.interfaz import FONDO_PANEL, FUENTE_PEQUENA, TEXTO, TEXTO_SECUNDARIO, VERDE
 from constants.registros import BANCO_ENTERO, BANCO_FLOTANTE, NOMBRES_ABI_ENTEROS, NOMBRES_ABI_FLOTANTES
 from simulador.nucleo.memoria import Memoria
 from utils.bits import con_signo
@@ -39,18 +46,45 @@ class _TablaIncremental(ttk.Treeview):
         self._valores.clear()
 
 
-class TablaRegistros(_TablaIncremental):
-    def __init__(self, padre: tk.Misc):
-        super().__init__(padre, (("Registro", 70), ("ABI", 50), ("Hex", 95), ("Decimal", 105)))
+class RejillaRegistros(tk.Frame):
+    """Un banco de 32 registros en columnas, como en las vistas del proyecto anterior.
 
-    def mostrar(self, enteros: list[int], flotantes: list[int]) -> None:
-        for i, valor in enumerate(enteros):
-            self._poner(f"{BANCO_ENTERO}{i}", (f"{BANCO_ENTERO}{i}", NOMBRES_ABI_ENTEROS[i],
-                                               f"0x{valor:08x}", con_signo(valor)))
-        for i, valor in enumerate(flotantes):
-            # Patrón de bits de 64; la interpretación como float/double llega con F/D (Y3).
-            self._poner(f"{BANCO_FLOTANTE}{i}", (f"{BANCO_FLOTANTE}{i}", NOMBRES_ABI_FLOTANTES[i],
-                                                 f"0x{valor:016x}", ""))
+    Los registros distintos de cero se pintan en verde.
+    """
+    FILAS = 8   # 4 columnas: los 32 caben sin barra de desplazamiento
+
+    def __init__(self, padre: tk.Misc, banco: str, nombres_abi: tuple[str, ...], formato):
+        super().__init__(padre, bg=FONDO_PANEL)
+        self.formato = formato
+        self._valores: list[int | None] = [None] * len(nombres_abi)
+        self._etiquetas: list[tk.Label] = []
+        for i, abi in enumerate(nombres_abi):
+            columna, fila = divmod(i, self.FILAS)
+            tk.Label(self, text=f"{banco}{i:02d} {abi:>4}=", bg=FONDO_PANEL, fg=TEXTO_SECUNDARIO,
+                     font=FUENTE_PEQUENA, anchor="e").grid(row=fila, column=2 * columna, sticky="e")
+            valor = tk.Label(self, text="", bg=FONDO_PANEL, fg=TEXTO, font=FUENTE_PEQUENA, anchor="w")
+            valor.grid(row=fila, column=2 * columna + 1, sticky="w", padx=(2, 12))
+            self._etiquetas.append(valor)
+
+    def mostrar(self, valores: list[int]) -> None:
+        for i, valor in enumerate(valores):
+            if self._valores[i] != valor:
+                self._valores[i] = valor
+                self._etiquetas[i].config(text=self.formato(valor), fg=VERDE if valor else TEXTO)
+
+    def limpiar(self) -> None:
+        self._valores = [None] * len(self._valores)
+        for etiqueta in self._etiquetas:
+            etiqueta.config(text="", fg=TEXTO)
+
+
+def rejilla_enteros(padre: tk.Misc) -> RejillaRegistros:
+    return RejillaRegistros(padre, BANCO_ENTERO, NOMBRES_ABI_ENTEROS, lambda v: str(con_signo(v)))
+
+
+def rejilla_flotantes(padre: tk.Misc) -> RejillaRegistros:
+    # Patrón de bits de 64; la interpretación como float/double llega con F/D (Y3).
+    return RejillaRegistros(padre, BANCO_FLOTANTE, NOMBRES_ABI_FLOTANTES, lambda v: f"0x{v:016x}")
 
 
 class TablaMemoria(_TablaIncremental):

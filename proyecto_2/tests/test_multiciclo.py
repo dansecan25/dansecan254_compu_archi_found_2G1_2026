@@ -16,6 +16,7 @@ from constants.procesadores import (
     WB,
 )
 from simulador.isa.ensamblador import ensamblar
+from simulador.nucleo.memoria import ErrorMemoria
 from simulador.nucleo.temporizacion import ciclos_por_instruccion, periodo_multiciclo
 from simulador.procesadores.multiciclo import Multiciclo
 from simulador.procesadores.uniciclo import Uniciclo
@@ -123,6 +124,24 @@ class PruebasMaquinaDeEstados(unittest.TestCase):
         cpu.cargar(programa)
         self.assertEqual(cpu.fase, IF)
         self.assertEqual(fase_de(cpu.paso()), IF)
+
+
+class PruebasEstadoFSM(unittest.TestCase):
+    def test_instantanea_trae_estado_y_clase(self):
+        cpu = cargar("la a0, v\nsw a0, 0(a0)\nret\nv:\n .word 0\n")
+        pasos(cpu, 8)
+        estados = [i.fsm for i in pasos(cpu, 4)]
+        self.assertEqual([e.fase for e in estados], [IF, ID, EX, MEM])
+        self.assertEqual({e.clase for e in estados}, {"store"})
+        self.assertEqual({(e.ciclo, e.ciclos) for e in estados}, {(1, 1)})
+
+    def test_fase_que_falla_no_desfasa_la_maquina(self):
+        cpu = cargar("li a0, -4\nlw a1, 0(a0)\n")
+        pasos(cpu, 4 + 3)   # li completo + IF, ID, EX del lw
+        for _ in range(2):  # MEM falla siempre igual: no avanza ni salta la fase
+            with self.assertRaises(ErrorMemoria):
+                cpu.paso()
+            self.assertEqual(cpu.fase, MEM)
 
 
 class PruebasUnidadesLargas(unittest.TestCase):

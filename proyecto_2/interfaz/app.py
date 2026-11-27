@@ -15,20 +15,25 @@ from tkinter import filedialog, messagebox, ttk
 from constants.interfaz import (
     ANCHO_EDITOR,
     BLOQUE,
+    BORDE,
     CAMPO,
     CARPETA_EJEMPLOS,
     EJEMPLO_INICIAL,
     ERROR,
     FONDO,
+    FONDO_BARRA,
     FRACCION_PANTALLA,
     FUENTE_CODIGO,
     FUENTE_NORMAL,
+    FUENTE_PEQUENA,
     PS_POR_NS,
+    RESALTADO,
     RITMO_INICIAL_MS,
     RITMO_MAX_MS,
     RITMO_MIN_MS,
     SELECCION,
     TEXTO,
+    TEXTO_SECUNDARIO,
     TIPOS_ARCHIVO,
     TITULO_VENTANA,
 )
@@ -47,16 +52,22 @@ def aplicar_estilo(raiz: tk.Tk) -> None:
     estilo = ttk.Style(raiz)
     estilo.theme_use("clam")
     estilo.configure(".", background=FONDO, foreground=TEXTO, fieldbackground=CAMPO, font=FUENTE_NORMAL)
-    estilo.configure("TButton", background=BLOQUE, padding=(8, 4))
+    estilo.configure("TButton", background=BLOQUE, padding=(8, 3), lightcolor=BLOQUE, darkcolor=BLOQUE,
+                     bordercolor=BORDE)
     estilo.map("TButton", background=[("active", SELECCION), ("disabled", FONDO)])
     estilo.configure("Treeview", background=CAMPO, fieldbackground=CAMPO, foreground=TEXTO,
                      font=FUENTE_CODIGO)
-    estilo.configure("Treeview.Heading", background=BLOQUE, foreground=TEXTO)
+    estilo.configure("Treeview.Heading", background=BLOQUE, foreground=TEXTO, relief="flat",
+                     lightcolor=BLOQUE, darkcolor=BLOQUE, bordercolor=BORDE)
+    estilo.map("Treeview.Heading", background=[("active", SELECCION)])
     estilo.map("Treeview", background=[("selected", SELECCION)])
     estilo.configure("TNotebook", background=FONDO)
     estilo.configure("TNotebook.Tab", background=BLOQUE, foreground=TEXTO, padding=(10, 3))
     estilo.map("TNotebook.Tab", background=[("selected", SELECCION)])
-    estilo.configure("TCombobox", fieldbackground=CAMPO, background=BLOQUE, foreground=TEXTO)
+    estilo.configure("TCombobox", fieldbackground=CAMPO, background=BLOQUE, foreground=TEXTO,
+                     arrowcolor=TEXTO, bordercolor=BORDE, lightcolor=BLOQUE, darkcolor=BLOQUE)
+    estilo.map("TCombobox", fieldbackground=[("readonly", CAMPO)], foreground=[("readonly", TEXTO)],
+               selectbackground=[("readonly", CAMPO)], selectforeground=[("readonly", RESALTADO)])
     raiz.option_add("*TCombobox*Listbox.background", CAMPO)
     raiz.option_add("*TCombobox*Listbox.foreground", TEXTO)
 
@@ -73,8 +84,9 @@ class App:
 
         self.sesion = Sesion()
         self._ritmo_id: str | None = None
+        self._automatico = False
 
-        self.raiz.columnconfigure((1, 2), weight=1)
+        self.raiz.columnconfigure((1, 2), weight=1, uniform="procesador")
         self.raiz.rowconfigure(1, weight=1)
         self._crear_controles()
         self._crear_editor()
@@ -82,7 +94,7 @@ class App:
         self.paneles = [PanelProcesador(self.raiz, nombres, nombre) for nombre in nombres[:2]]
         for columna, panel in enumerate(self.paneles, start=1):
             panel.grid(row=1, column=columna, sticky="nsew")
-            panel.selector.bind("<<ComboboxSelected>>", lambda _evento: self._cargar())
+            panel.selector.bind("<<ComboboxSelected>>", lambda _evento, p=panel: self._cambiar_procesador(p))
         self._crear_historial()
         self._habilitar_ejecucion(False)
 
@@ -96,7 +108,7 @@ class App:
     # --- Construcción ----------------------------------------------------------
 
     def _crear_controles(self) -> None:
-        barra = tk.Frame(self.raiz, bg=FONDO, pady=6, padx=6)
+        barra = tk.Frame(self.raiz, bg=FONDO_BARRA, pady=5, padx=6)
         barra.grid(row=0, column=0, columnspan=3, sticky="ew")
         ttk.Button(barra, text="Abrir .s", command=self._abrir).pack(side="left")
         ttk.Button(barra, text="Ensamblar y cargar", command=self._cargar).pack(side="left", padx=(4, 16))
@@ -108,11 +120,14 @@ class App:
         for boton in self._botones:
             boton.pack(side="left", padx=2)
         self.boton_ritmo = self._botones[1]
+        valor_ritmo = tk.Label(barra, bg=FONDO_BARRA, fg=TEXTO, font=FUENTE_PEQUENA, width=16, anchor="w")
         self.ritmo = tk.Scale(barra, from_=RITMO_MIN_MS, to=RITMO_MAX_MS, orient="horizontal",
-                              length=140, label="ms por ciclo", bg=FONDO, fg=TEXTO,
-                              highlightthickness=0, troughcolor=CAMPO)
+                              length=140, showvalue=False, bg=FONDO_BARRA, highlightthickness=0,
+                              troughcolor=CAMPO,
+                              command=lambda ms: valor_ritmo.config(text=f"{ms} ms por ciclo"))
         self.ritmo.set(RITMO_INICIAL_MS)
-        self.ritmo.pack(side="left", padx=4)
+        self.ritmo.pack(side="left", padx=(4, 0))
+        valor_ritmo.pack(side="left")
 
         todo = ttk.Button(barra, text="Todo", command=lambda: self._ejecutar(self.sesion.ejecutar_todo))
         todo.pack(side="left", padx=(12, 2))
@@ -124,6 +139,8 @@ class App:
         reiniciar = ttk.Button(barra, text="Reiniciar", command=self._reiniciar)
         reiniciar.pack(side="left", padx=(12, 2))
         self._botones += [todo, hasta, reiniciar]
+        self.modo = tk.Label(barra, bg=FONDO_BARRA, fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA)
+        self.modo.pack(side="left", padx=14)
 
     def _crear_editor(self) -> None:
         marco = tk.Frame(self.raiz, bg=FONDO, padx=6)
@@ -146,7 +163,7 @@ class App:
         tk.Label(marco, text="Historial (últimas ejecuciones)", bg=FONDO, fg=TEXTO,
                  font=FUENTE_NORMAL).pack(anchor="w")
         columnas = ("#", "Procesador", "Ciclos", "Instrucciones", "CPI", "Tiempo")
-        self.historial = ttk.Treeview(marco, columns=columnas, show="headings", height=6)
+        self.historial = ttk.Treeview(marco, columns=columnas, show="headings", height=3)
         for columna in columnas:
             self.historial.heading(columna, text=columna)
             self.historial.column(columna, width=110, anchor="e")
@@ -163,6 +180,10 @@ class App:
         if ruta:
             self._poner_codigo(Path(ruta).read_text())
             self._cargar()
+
+    def _cambiar_procesador(self, panel: PanelProcesador) -> None:
+        panel.cambiar_vista()
+        self._cargar()
 
     def _cargar(self) -> None:
         self._detener_ritmo()
@@ -211,6 +232,7 @@ class App:
     def _alternar_ritmo(self) -> None:
         if self._ritmo_id is None:
             self.boton_ritmo.config(text="Pausa")
+            self._automatico = True
             self._tic()
         else:
             self._detener_ritmo()
@@ -225,9 +247,22 @@ class App:
         if self._ritmo_id is not None:
             self.raiz.after_cancel(self._ritmo_id)
             self._ritmo_id = None
+        self._automatico = False
         self.boton_ritmo.config(text="A ritmo")
+        self._actualizar_modo()
 
     # --- Dibujo ----------------------------------------------------------------
+
+    def _actualizar_modo(self) -> None:
+        if not self.sesion.cargada:
+            texto = ""
+        elif self.sesion.terminada:
+            texto = "Modo: completado ✓"
+        elif self._automatico:
+            texto = "Modo: automático"
+        else:
+            texto = "Modo: paso a paso"
+        self.modo.config(text=texto)
 
     def _habilitar_ejecucion(self, habilitar: bool) -> None:
         for boton in self._botones:
@@ -236,6 +271,7 @@ class App:
     def _refrescar(self) -> None:
         for panel, cpu, instantanea in zip(self.paneles, self.sesion.procesadores, self.sesion.instantaneas):
             panel.mostrar(cpu, instantanea)
+        self._actualizar_modo()
         self.historial.delete(*self.historial.get_children())
         for numero, fila in enumerate(self.sesion.historial, start=1):
             for resumen in fila:
