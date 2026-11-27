@@ -45,6 +45,8 @@ SUMADOR_SALTO = "sumador_salto"
 MUX_ALU = "mux_alu"
 MUX_WB = "mux_wb"
 MUX_PC = "mux_pc"
+UNIDAD_RIESGOS = "unidad_riesgos"
+UNIDAD_ADELANTAMIENTO = "unidad_adelantamiento"
 
 # Bloques que usa cada fase, comunes a todas las clases (EX depende de la clase).
 UNIDADES_POR_FASE = {

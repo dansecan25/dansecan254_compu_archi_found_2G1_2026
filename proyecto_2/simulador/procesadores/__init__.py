@@ -4,6 +4,11 @@ Cada modelo nuevo (los segmentados) se agrega aquí y aparece solo en la interfa
 """
 
 from simulador.procesadores.multiciclo import Multiciclo
+from simulador.procesadores.segmentado_adelantamiento import SegmentadoAdelantamiento
+from simulador.procesadores.segmentado_stalls import SegmentadoStalls
 from simulador.procesadores.uniciclo import Uniciclo
 
-PROCESADORES = {clase.nombre: clase for clase in (Uniciclo, Multiciclo)}
+PROCESADORES = {
+    clase.nombre: clase
+    for clase in (Uniciclo, Multiciclo, SegmentadoStalls, SegmentadoAdelantamiento)
+}
