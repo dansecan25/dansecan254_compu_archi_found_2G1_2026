@@ -16,6 +16,8 @@ Python), corrige:
   * líneas vacías y directivas consumían ciclos de FETCH/DECODE;
   * el fin del programa se detectaba con un FETCH extra que sumaba un ciclo;
   * solo soportaba add, sub, addi, lw, sw, beq, blt, jal y la.
+Y de la versión de este proyecto: si una fase fallaba (p. ej. un acceso fuera
+de memoria) ya había descontado su ciclo y la máquina quedaba desfasada.
 """
 
 from constants.procesadores import (
@@ -37,7 +39,7 @@ from simulador.isa.instruccion import Instruccion
 from simulador.nucleo.programa import Programa
 from simulador.nucleo.ruta_datos import unidades_de_fase_multiciclo
 from simulador.nucleo.temporizacion import ciclos_de_fase, periodo_multiciclo
-from simulador.procesadores.base import Instantanea, Procesador
+from simulador.procesadores.base import EstadoFSM, Instantanea, Procesador
 
 
 class Multiciclo(Procesador):
@@ -69,17 +71,21 @@ class Multiciclo(Procesador):
         if self.ins is None:
             self._comenzar(self._instruccion_en(self.pc))
         ins, fase = self.ins, self.fase
+        ciclos = ciclos_de_fase(ins.clase, fase)
+        estado = EstadoFSM(fase, ins.clase, ciclos - self.ciclos_restantes + 1, ciclos)
 
-        self.ciclos_restantes -= 1
-        if self.ciclos_restantes == 0:
-            # Los registros internos se escriben al final de la fase.
+        if self.ciclos_restantes == 1:
+            # Los registros internos se escriben al final de la fase. Si la fase
+            # falla (p. ej. acceso fuera de memoria) el estado queda como estaba.
             self._EJECUTAR[fase](self, ins)
             self._avanzar()
+        else:
+            self.ciclos_restantes -= 1
 
         self.metricas.tiempo_ps += self.periodo_ps
         etapas = {fase: ins.texto}
         return self._instantanea(etapas, unidades_de_fase_multiciclo(ins.clase, fase),
-                                 internos=self.internos)
+                                 internos=self.internos, fsm=estado)
 
     def _comenzar(self, ins: Instruccion) -> None:
         self.ins = ins

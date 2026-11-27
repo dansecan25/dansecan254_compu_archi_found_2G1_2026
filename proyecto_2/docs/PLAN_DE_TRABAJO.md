@@ -165,7 +165,9 @@ reales de clang; D5 hecho en su lógica (`procesadores/uniciclo.py`, ejecuta pro
 GodBolt de punta a punta). D6 hecho en su lógica (`procesadores/multiciclo.py`: FSM por
 clase, registros internos y unidades largas de varios ciclos; mismo resultado que el uniciclo
 en los programas de GodBolt). D4 tiene los puntos de enganche en `isa/compresion.py`.
-Falta en D1: F, D, A y Zicsr en `constants/isa.py`. Falta en D5 y D6: los diagramas (y la vista de la FSM).
+Falta en D1: F, D, A y Zicsr en `constants/isa.py`. D5 y D6 completos (27/11): diagrama de la ruta de datos compartido (`interfaz/diagrama_ruta_datos.py`,
+el multiciclo le agrega IR/A/B/ALUOut/MDR), FSM derivada de `FASES_POR_CLASE` (`interfaz/diagrama_fsm.py`)
+y vistas con la disposición del proyecto anterior (`interfaz/vistas.py`).
 
 **Reasignación (26/11):** la ventana principal y las métricas (antes Y1 y Y2) pasan a
 Daniel como D10 y D11; Yherland se queda con los segmentados, su vista y F/D/A/Zicsr.

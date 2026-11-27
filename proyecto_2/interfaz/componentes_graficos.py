@@ -1,8 +1,8 @@
 """Bloques y cables para dibujar rutas de datos en un tk.Canvas.
 
 Migrado de proyecto_2/Front/processor_components.py (semestre anterior).
-Lo usan los diagramas de los cuatro procesadores; cada bloque se puede
-resaltar cuando está activo en el ciclo actual (especificación, punto 4).
+Lo usan los diagramas de los cuatro procesadores; cada bloque y cada cable
+se puede resaltar cuando está activo en el ciclo actual (especificación, punto 4).
 """
 
 import tkinter as tk
@@ -12,29 +12,40 @@ from constants.interfaz import (
     BLOQUE_ACTIVO,
     BORDE,
     CABLE,
+    FONDO_PANEL,
     FUENTE_BLOQUE,
+    FUENTE_BLOQUE_ACTIVO,
     FUENTE_PUERTO,
     RESALTADO,
-    TEXTO,
+    TEXTO_ACTIVO,
+    TEXTO_INACTIVO,
     TEXTO_PUERTO,
 )
 
 Punto = tuple[int, int]
+FORMA_FLECHA = (5, 7, 3)
+ANCHO_MINIMO = 1
 
 
 class Cable:
-    def __init__(self, canvas: tk.Canvas, puntos: list[Punto], nombre: str = "", ancho: int = 2):
+    def __init__(self, canvas: tk.Canvas, puntos: list[Punto], ancho: int = 1,
+                 guiones: tuple[int, int] | None = None, flecha: bool = True, suave: bool = False):
         self.canvas = canvas
         self.ancho = ancho
-        self.ids = [
-            canvas.create_line(*puntos[i], *puntos[i + 1], fill=CABLE, width=ancho, tags=("cable", nombre))
-            for i in range(len(puntos) - 1)
-        ]
+        opciones = {"arrow": tk.LAST, "arrowshape": FORMA_FLECHA} if flecha else {}
+        if guiones:
+            opciones["dash"] = guiones
+        if suave:
+            opciones["smooth"] = True
+        self.id = canvas.create_line(*(c for p in puntos for c in p), fill=CABLE, width=ancho, **opciones)
 
     def activar(self, activo: bool) -> None:
-        for id_linea in self.ids:
-            self.canvas.itemconfig(id_linea, fill=RESALTADO if activo else CABLE,
-                                   width=self.ancho + 1 if activo else self.ancho)
+        self.canvas.itemconfig(self.id, fill=RESALTADO if activo else CABLE,
+                               width=self.ancho + 1 if activo else self.ancho)
+        if not activo:
+            # Al fondo: en tramos compartidos manda el cable activo, y los
+            # bloques (dibujados después) siguen encima de todos los cables.
+            self.canvas.tag_lower(self.id)
 
 
 class Bloque:
@@ -45,16 +56,22 @@ class Bloque:
         self.x, self.y, self.ancho, self.alto = x, y, ancho, alto
         self.etiqueta = etiqueta
         self.id_forma = self._dibujar()
-        canvas.create_text(x + ancho // 2, y + alto // 2, text=etiqueta, fill=TEXTO,
-                           font=FUENTE_BLOQUE, justify="center")
+        self.id_texto = self._rotular()
 
     def _dibujar(self) -> int:
         return self.canvas.create_rectangle(self.x, self.y, self.x + self.ancho, self.y + self.alto,
-                                            fill=BLOQUE, outline=BORDE, width=2)
+                                            fill=BLOQUE, outline=BORDE, width=1)
+
+    def _rotular(self) -> int:
+        return self.canvas.create_text(self.x + self.ancho // 2, self.y + self.alto // 2,
+                                       text=self.etiqueta, fill=TEXTO_INACTIVO,
+                                       font=FUENTE_BLOQUE, justify="center")
 
     def activar(self, activo: bool) -> None:
         self.canvas.itemconfig(self.id_forma, fill=BLOQUE_ACTIVO if activo else BLOQUE,
-                               outline=RESALTADO if activo else BORDE)
+                               outline=RESALTADO if activo else BORDE, width=2 if activo else 1)
+        self.canvas.itemconfig(self.id_texto, fill=TEXTO_ACTIVO if activo else TEXTO_INACTIVO,
+                               font=FUENTE_BLOQUE_ACTIVO if activo else FUENTE_BLOQUE)
 
     def puerto(self, lado: str) -> Punto:
         """Punto de conexión: 'arriba', 'abajo', 'izquierda' o 'derecha'."""
@@ -71,27 +88,40 @@ class Bloque:
 
 
 class ALU(Bloque):
-    def __init__(self, canvas, x, y, ancho=80, alto=100, etiqueta="ALU"):
+    """Forma clásica de la ALU: dos entradas a la izquierda (20 % y 80 % del alto), salida al centro."""
+
+    def __init__(self, canvas, x, y, ancho=60, alto=80, etiqueta="ALU"):
         super().__init__(canvas, x, y, ancho, alto, etiqueta)
 
     def _dibujar(self) -> int:
-        sangria = 15
+        x, y, w, h = self.x, self.y, self.ancho, self.alto
         return self.canvas.create_polygon(
-            self.x + sangria, self.y, self.x + self.ancho - sangria, self.y,
-            self.x + self.ancho, self.y + self.alto, self.x, self.y + self.alto,
-            fill=BLOQUE, outline=BORDE, width=2)
+            x, y, x + w, y + h // 4, x + w, y + 3 * h // 4, x, y + h,
+            x, y + 3 * h // 5, x + w // 4, y + h // 2, x, y + 2 * h // 5,
+            fill=BLOQUE, outline=BORDE, width=1)
+
+    def _rotular(self) -> int:
+        return self.canvas.create_text(self.x + 3 * self.ancho // 5, self.y + self.alto // 2,
+                                       text=self.etiqueta, fill=TEXTO_INACTIVO, font=FUENTE_BLOQUE)
+
+    def entrada(self, indice: int) -> Punto:
+        return self.x, self.y + (self.alto // 5 if indice == 0 else 4 * self.alto // 5)
 
 
 class Multiplexor(Bloque):
-    def __init__(self, canvas, x, y, ancho=30, alto=60, entradas=2):
+    def __init__(self, canvas, x, y, ancho=20, alto=60, entradas=2):
         self.entradas = entradas
         super().__init__(canvas, x, y, ancho, alto, "M\nU\nX")
 
     def _dibujar(self) -> int:
         return self.canvas.create_polygon(
-            self.x, self.y + self.alto // 4, self.x + self.ancho, self.y,
-            self.x + self.ancho, self.y + self.alto, self.x, self.y + 3 * self.alto // 4,
-            fill=BLOQUE, outline=BORDE, width=2)
+            self.x, self.y, self.x + self.ancho, self.y + self.alto // 4,
+            self.x + self.ancho, self.y + 3 * self.alto // 4, self.x, self.y + self.alto,
+            fill=BLOQUE, outline=BORDE, width=1)
+
+    def _rotular(self) -> int:
+        return self.canvas.create_text(self.x + self.ancho // 2, self.y + self.alto // 2,
+                                       text=self.etiqueta, fill=TEXTO_INACTIVO, font=FUENTE_PUERTO)
 
     def entrada(self, indice: int) -> Punto:
         separacion = self.alto / (self.entradas + 1)
@@ -99,35 +129,54 @@ class Multiplexor(Bloque):
 
 
 class Sumador(Bloque):
-    def __init__(self, canvas, x, y, tamano=40):
+    def __init__(self, canvas, x, y, tamano=34):
         super().__init__(canvas, x, y, tamano, tamano, "+")
 
     def _dibujar(self) -> int:
         return self.canvas.create_oval(self.x, self.y, self.x + self.ancho, self.y + self.alto,
-                                       fill=BLOQUE, outline=BORDE, width=2)
+                                       fill=BLOQUE, outline=BORDE, width=1)
 
 
 class BloqueBancoRegistros(Bloque):
     PUERTOS = {"RR1": 25, "RR2": 45, "WR": 85, "WD": 105}
+    SALIDAS = {"RD1": 25, "RD2": 45}
+    SANGRIA_ETIQUETA = 14
 
     def __init__(self, canvas, x, y, ancho=100, alto=120):
         super().__init__(canvas, x, y, ancho, alto, "Banco de\nregistros")
         for nombre, dy in self.PUERTOS.items():
-            self._etiquetar_puerto(x - 15, y + dy, nombre)
-        self._etiquetar_puerto(x + ancho + 15, y + 25, "RD1")
-        self._etiquetar_puerto(x + ancho + 15, y + 45, "RD2")
+            self._etiquetar_puerto(x + self.SANGRIA_ETIQUETA, y + dy, nombre)
+        for nombre, dy in self.SALIDAS.items():
+            self._etiquetar_puerto(x + ancho - self.SANGRIA_ETIQUETA, y + dy, nombre)
 
     def puerto(self, lado: str) -> Punto:
         if lado in self.PUERTOS:
             return self.x, self.y + self.PUERTOS[lado]
-        if lado in ("RD1", "RD2"):
-            return self.x + self.ancho, self.y + (25 if lado == "RD1" else 45)
+        if lado in self.SALIDAS:
+            return self.x + self.ancho, self.y + self.SALIDAS[lado]
         return super().puerto(lado)
 
 
 class BloqueMemoria(Bloque):
-    def __init__(self, canvas, x, y, ancho=100, alto=120, etiqueta="Memoria"):
+    def __init__(self, canvas, x, y, ancho=90, alto=100, etiqueta="Memoria"):
         super().__init__(canvas, x, y, ancho, alto, etiqueta)
+
+
+class RegistroInterno(Bloque):
+    """Registro angosto del multiciclo (IR, A, B, ALUOut, MDR), con su nombre afuera."""
+    SEPARACION_ETIQUETA = 8
+
+    def __init__(self, canvas, x, y, ancho, alto, nombre, etiqueta_abajo=False):
+        self.etiqueta_abajo = etiqueta_abajo
+        super().__init__(canvas, x, y, ancho, alto, nombre)
+        cx, base = x + ancho // 2, y + alto - 2
+        canvas.create_polygon(cx - 4, base, cx + 4, base, cx, base - 6, fill=TEXTO_PUERTO, outline=BORDE)
+
+    def _rotular(self) -> int:
+        y = (self.y + self.alto + self.SEPARACION_ETIQUETA if self.etiqueta_abajo
+             else self.y - self.SEPARACION_ETIQUETA)
+        return self.canvas.create_text(self.x + self.ancho // 2, y, text=self.etiqueta,
+                                       fill=TEXTO_INACTIVO, font=FUENTE_PUERTO)
 
 
 class RegistroSegmentacion(Bloque):
@@ -143,3 +192,24 @@ def ruta_ortogonal(inicio: Punto, fin: Punto, horizontal_primero: bool = True) -
     """Ruta en ángulo recto entre dos puertos."""
     esquina = (fin[0], inicio[1]) if horizontal_primero else (inicio[0], fin[1])
     return [inicio, esquina, fin]
+
+
+class LienzoEscalable(tk.Canvas):
+    """Canvas dibujado en coordenadas fijas (ANCHO x ALTO) que se escala al ancho disponible."""
+    ANCHO = 100
+    ALTO = 100
+
+    def __init__(self, padre: tk.Misc, **opciones):
+        # Ancho pedido mínimo: el lienzo toma el que le dé su contenedor y se escala.
+        super().__init__(padre, width=ANCHO_MINIMO, height=self.ALTO, bg=FONDO_PANEL,
+                         highlightthickness=0, **opciones)
+        self._escala = 1.0
+        self.bind("<Configure>", self._ajustar)
+
+    def _ajustar(self, evento: tk.Event) -> None:
+        escala = evento.width / self.ANCHO
+        if abs(escala - self._escala) < 1e-3:
+            return
+        self.scale("all", 0, 0, escala / self._escala, escala / self._escala)
+        self._escala = escala
+        self.configure(height=int(self.ALTO * escala))

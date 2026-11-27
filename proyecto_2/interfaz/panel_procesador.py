@@ -1,128 +1,131 @@
 """Una de las dos columnas de la ventana: un procesador y todo lo que se ve de él.
 
-Muestra los elementos del punto 11 de la especificación (ciclo, tiempo, PC,
-registros, memoria, instrucción en cada etapa) y las métricas del punto 6.
-El espacio del diagrama lo ocupará la vista de cada modelo (D5, D6, Y8);
-mientras tanto se listan los bloques activos del ciclo.
+Sigue la disposición de las vistas del proyecto anterior: barra de estado
+(ciclo, PC, tiempo, instrucción), el diagrama del procesador, y registros y
+memoria. Muestra los elementos del punto 11 de la especificación y las
+métricas del punto 6.
 """
 
 import tkinter as tk
 from tkinter import ttk
 
 from constants.interfaz import (
-    BLOQUE_ACTIVO,
-    ETAPA_VACIA,
     FONDO,
-    FUENTE_CODIGO,
-    FUENTE_NORMAL,
+    FONDO_BARRA,
+    FONDO_PANEL,
+    FUENTE_PEQUENA,
     FUENTE_TITULO,
+    FUENTE_VALOR,
     PS_POR_NS,
     RESALTADO,
-    TEXTO,
     TEXTO_SECUNDARIO,
 )
-from constants.procesadores import ETAPAS
-from interfaz.vista_estado import TablaMemoria, TablaRegistros
+from interfaz.vista_estado import TablaMemoria, rejilla_enteros, rejilla_flotantes
+from interfaz.vistas import crear_vista
 from simulador.procesadores.base import Instantanea, Procesador
 
+ESTADO = (("Ciclo", 6), ("PC", 10), ("Tiempo", 11), ("Instrucción", 20))
 METRICAS = ("Ciclos", "Instrucciones", "CPI", "Tiempo total", "Stalls", "Flushes", "Adelantamientos")
+COLUMNAS_METRICAS = 4
 
 
 def _ns(ps: int) -> str:
-    return f"{ps / PS_POR_NS:,.1f} ns"
+    return f"{ps / PS_POR_NS:,.2f} ns"
 
 
-def _etiqueta(padre: tk.Misc, texto: str = "", **opciones) -> tk.Label:
-    opciones = {"bg": FONDO, "fg": TEXTO, "font": FUENTE_NORMAL, "anchor": "w", **opciones}
-    return tk.Label(padre, text=texto, **opciones)
+def _instruccion(instantanea: Instantanea | None) -> str:
+    """La instrucción del ciclo; en un segmentado hay varias y se ven en su vista."""
+    textos = {texto for texto in instantanea.etapas.values() if texto} if instantanea else set()
+    return textos.pop() if len(textos) == 1 else ""
 
 
 class PanelProcesador(tk.Frame):
     def __init__(self, padre: tk.Misc, nombres: list[str], inicial: str):
-        super().__init__(padre, bg=FONDO, padx=6, pady=6)
+        super().__init__(padre, bg=FONDO, padx=4, pady=4)
         self.columnconfigure(0, weight=1)
 
         cabecera = tk.Frame(self, bg=FONDO)
-        cabecera.grid(row=0, column=0, sticky="ew")
+        cabecera.grid(row=0, column=0, sticky="ew", pady=(0, 3))
         self.nombre = tk.StringVar(value=inicial)
         self.selector = ttk.Combobox(cabecera, textvariable=self.nombre, values=nombres,
-                                     state="readonly", width=24, font=FUENTE_TITULO)
+                                     state="readonly", width=22, font=FUENTE_TITULO)
         self.selector.pack(side="left")
-        self.periodo = _etiqueta(cabecera, fg=TEXTO_SECUNDARIO)
+        self.periodo = tk.Label(cabecera, bg=FONDO, fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA)
         self.periodo.pack(side="left", padx=10)
 
-        self._estado = self._fila_de_valores(1, ("Ciclo", "Tiempo", "PC"))
-        self._crear_etapas(2)
-        self.unidades = _etiqueta(self, fg=TEXTO_SECUNDARIO, justify="left", wraplength=520)
-        self.unidades.grid(row=3, column=0, sticky="ew", pady=(4, 0))
-        self.internos = _etiqueta(self, fg=TEXTO_SECUNDARIO, font=FUENTE_CODIGO)
-        self.internos.grid(row=4, column=0, sticky="ew")
-        self.eventos = _etiqueta(self, fg=RESALTADO)
-        self.eventos.grid(row=5, column=0, sticky="ew")
-        self._metricas = self._fila_de_valores(6, METRICAS, columnas=4)
-        self._crear_tablas(7)
-        self.rowconfigure(7, weight=1)
+        barra = tk.Frame(self, bg=FONDO_BARRA, pady=3)
+        barra.grid(row=1, column=0, sticky="ew")
+        self._estado = {titulo: self._dato(barra, titulo, ancho) for titulo, ancho in ESTADO}
 
-    def _fila_de_valores(self, fila: int, titulos: tuple[str, ...], columnas: int = 0) -> dict[str, tk.Label]:
-        marco = tk.Frame(self, bg=FONDO)
-        marco.grid(row=fila, column=0, sticky="ew", pady=4)
-        columnas = columnas or len(titulos)
-        valores = {}
-        for i, titulo in enumerate(titulos):
-            f, c = divmod(i, columnas)
-            _etiqueta(marco, f"{titulo}:", fg=TEXTO_SECUNDARIO).grid(row=f, column=2 * c, sticky="w")
-            valores[titulo] = _etiqueta(marco, "-", font=FUENTE_CODIGO)
-            valores[titulo].grid(row=f, column=2 * c + 1, sticky="w", padx=(2, 14))
-        return valores
+        self.lugar_vista = tk.Frame(self, bg=FONDO)
+        self.lugar_vista.grid(row=2, column=0, sticky="ew", pady=4)
+        self.vista = crear_vista(self.lugar_vista, inicial)
+        self.vista.pack(fill="x")
 
-    def _crear_etapas(self, fila: int) -> None:
-        marco = tk.Frame(self, bg=FONDO)
-        marco.grid(row=fila, column=0, sticky="ew")
-        self._etapas = {}
-        for i, etapa in enumerate(ETAPAS):
-            marco.columnconfigure(i, weight=1, uniform="etapa")
-            _etiqueta(marco, etapa, anchor="center", fg=TEXTO_SECUNDARIO).grid(row=0, column=i)
-            self._etapas[etapa] = _etiqueta(marco, "", bg=ETAPA_VACIA, anchor="center",
-                                            font=FUENTE_CODIGO, height=2, wraplength=110)
-            self._etapas[etapa].grid(row=1, column=i, sticky="ew", padx=1)
-
-    def _crear_tablas(self, fila: int) -> None:
-        pestanas = ttk.Notebook(self)
-        pestanas.grid(row=fila, column=0, sticky="nsew", pady=(6, 0))
-        self.registros = self._con_barra(pestanas, TablaRegistros)
-        self.memoria = self._con_barra(pestanas, TablaMemoria)
-        pestanas.add(self.registros.master, text="Registros")
-        pestanas.add(self.memoria.master, text="Memoria")
+        self.eventos = tk.Label(self, bg=FONDO, fg=RESALTADO, font=FUENTE_PEQUENA, anchor="w")
+        self.eventos.grid(row=3, column=0, sticky="ew")
+        self._metricas = self._crear_metricas(4)
+        self._crear_pestanas(5)
+        self.rowconfigure(5, weight=1)
 
     @staticmethod
-    def _con_barra(padre: tk.Misc, tabla: type) -> TablaRegistros | TablaMemoria:
-        marco = tk.Frame(padre, bg=FONDO)
-        widget = tabla(marco)
-        barra = ttk.Scrollbar(marco, orient="vertical", command=widget.yview)
-        widget.configure(yscrollcommand=barra.set)
-        widget.pack(side="left", fill="both", expand=True)
+    def _dato(barra: tk.Frame, titulo: str, ancho: int) -> tk.Label:
+        marco = tk.Frame(barra, bg=FONDO_BARRA)
+        marco.pack(side="left", padx=4)
+        tk.Label(marco, text=f"{titulo}:", bg=FONDO_BARRA, fg=TEXTO_SECUNDARIO,
+                 font=FUENTE_PEQUENA).pack(side="left")
+        valor = tk.Label(marco, text="-", bg=FONDO_BARRA, fg=RESALTADO, font=FUENTE_VALOR,
+                         width=ancho, anchor="w")
+        valor.pack(side="left")
+        return valor
+
+    def _crear_metricas(self, fila: int) -> dict[str, tk.Label]:
+        marco = tk.LabelFrame(self, text=" Métricas ", bg=FONDO_PANEL, fg=TEXTO_SECUNDARIO,
+                              font=FUENTE_PEQUENA, bd=1, relief="flat")
+        marco.grid(row=fila, column=0, sticky="ew", pady=(2, 4))
+        valores = {}
+        for i, titulo in enumerate(METRICAS):
+            f, c = divmod(i, COLUMNAS_METRICAS)
+            tk.Label(marco, text=f"{titulo}:", bg=FONDO_PANEL, fg=TEXTO_SECUNDARIO,
+                     font=FUENTE_PEQUENA).grid(row=f, column=2 * c, sticky="e", padx=(6, 0))
+            valores[titulo] = tk.Label(marco, text="-", bg=FONDO_PANEL, fg=RESALTADO, font=FUENTE_VALOR)
+            valores[titulo].grid(row=f, column=2 * c + 1, sticky="w", padx=(2, 8))
+        return valores
+
+    def _crear_pestanas(self, fila: int) -> None:
+        pestanas = ttk.Notebook(self)
+        pestanas.grid(row=fila, column=0, sticky="nsew")
+        self.enteros = rejilla_enteros(pestanas)
+        self.flotantes = rejilla_flotantes(pestanas)
+        marco = tk.Frame(pestanas, bg=FONDO_PANEL)
+        self.memoria = TablaMemoria(marco)
+        barra = ttk.Scrollbar(marco, orient="vertical", command=self.memoria.yview)
+        self.memoria.configure(yscrollcommand=barra.set)
+        self.memoria.pack(side="left", fill="both", expand=True)
         barra.pack(side="right", fill="y")
-        return widget
+        pestanas.add(self.enteros, text="Registros")
+        pestanas.add(self.flotantes, text="Flotantes")
+        pestanas.add(marco, text="Memoria")
 
     # --- Actualización ------------------------------------------------------
+
+    def cambiar_vista(self) -> None:
+        """El selector cambió de procesador: su diagrama es otro."""
+        self.vista.destroy()
+        self.vista = crear_vista(self.lugar_vista, self.nombre.get())
+        self.vista.pack(fill="x")
 
     def mostrar(self, cpu: Procesador, instantanea: Instantanea | None) -> None:
         """Instantanea None = recién cargado, antes del primer ciclo."""
         m = cpu.metricas
-        self.periodo.config(text=f"periodo {cpu.periodo_ps} ps")
+        self.periodo.config(text=f"periodo de reloj: {cpu.periodo_ps} ps")
         self._estado["Ciclo"].config(text=str(m.ciclos))
+        self._estado["PC"].config(text=f"0x{cpu.pc:08x}")
         self._estado["Tiempo"].config(text=_ns(m.tiempo_ps))
-        self._estado["PC"].config(text=f"0x{cpu.pc:08x}" + ("  (terminado)" if cpu.terminado else ""))
-
-        etapas = instantanea.etapas if instantanea else {}
-        for etapa, etiqueta in self._etapas.items():
-            texto = etapas.get(etapa)
-            etiqueta.config(text=texto or "", bg=BLOQUE_ACTIVO if texto else ETAPA_VACIA)
-        unidades = ", ".join(sorted(instantanea.unidades_activas)) if instantanea else ""
-        self.unidades.config(text=f"Bloques activos: {unidades}" if unidades else "")
-        internos = instantanea.registros_internos if instantanea else {}
-        self.internos.config(text="  ".join(f"{n.removeprefix('registro_')}=0x{v:x}"
-                                            for n, v in internos.items()))
+        texto = _instruccion(instantanea)
+        self._estado["Instrucción"].config(
+            text="(fin del programa)" if cpu.terminado else texto or "(sin ejecutar)")
+        self.vista.mostrar(instantanea)
         self.eventos.config(text=" · ".join(instantanea.eventos) if instantanea else "")
 
         valores = (m.ciclos, m.instrucciones, f"{m.cpi:.2f}", _ns(m.tiempo_ps),
@@ -130,16 +133,16 @@ class PanelProcesador(tk.Frame):
         for titulo, valor in zip(METRICAS, valores):
             self._metricas[titulo].config(text=str(valor))
 
-        self.registros.mostrar(cpu.regs.enteros, cpu.regs.flotantes)
+        self.enteros.mostrar(cpu.regs.enteros)
+        self.flotantes.mostrar(cpu.regs.flotantes)
         self.memoria.mostrar(cpu.memoria)
 
     def limpiar(self) -> None:
         self.periodo.config(text="")
         for etiqueta in (*self._estado.values(), *self._metricas.values()):
             etiqueta.config(text="-")
-        for etiqueta in self._etapas.values():
-            etiqueta.config(text="", bg=ETAPA_VACIA)
-        for etiqueta in (self.unidades, self.internos, self.eventos):
-            etiqueta.config(text="")
-        self.registros.limpiar()
+        self.vista.mostrar(None)
+        self.eventos.config(text="")
+        self.enteros.limpiar()
+        self.flotantes.limpiar()
         self.memoria.limpiar()
