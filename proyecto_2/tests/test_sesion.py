@@ -6,6 +6,8 @@ from interfaz.sesion import Sesion
 from simulador.isa.errores import ErrorEnsamblador
 from simulador.procesadores import PROCESADORES
 from simulador.procesadores.base import Instantanea
+from simulador.procesadores.segmentado_adelantamiento import SegmentadoAdelantamiento
+from simulador.procesadores.segmentado_stalls import SegmentadoStalls
 from simulador.procesadores.uniciclo import Uniciclo
 from utils.bits import con_signo
 
@@ -27,7 +29,22 @@ class UnicicloConEventos(Uniciclo):
 
 class PruebasSesion(unittest.TestCase):
     def test_catalogo_ofrece_los_modelos_hechos(self):
-        self.assertEqual(tuple(PROCESADORES), AMBOS)
+        self.assertEqual(tuple(PROCESADORES), (*AMBOS, SegmentadoStalls.nombre, SegmentadoAdelantamiento.nombre))
+
+    def test_comparar_segmentados_hasta_adelantamiento(self):
+        sesion = Sesion()
+        sesion.cargar("addi t0, x0, 7\nadd t1, t0, t0\n",
+                      (SegmentadoStalls.nombre, SegmentadoAdelantamiento.nombre))
+        self.assertTrue(sesion.ejecutar_hasta("adelantamiento"))
+        self.assertIn("adelantamiento", sesion.instantaneas[1].eventos)
+        self.assertNotIn("adelantamiento", sesion.instantaneas[0].eventos)
+
+        sesion.ejecutar_todo()
+        stalls, adelantamiento = sesion.procesadores
+        self.assertEqual((stalls.regs.leer(6), adelantamiento.regs.leer(6)), (14, 14))
+        self.assertEqual((stalls.metricas.stalls, adelantamiento.metricas.stalls), (2, 0))
+        self.assertEqual((stalls.metricas.adelantamientos, adelantamiento.metricas.adelantamientos), (0, 2))
+        self.assertEqual(len(sesion.historial[0]), 2)
 
     def test_ejecutar_todo_con_dos_procesadores(self):
         sesion = Sesion()
