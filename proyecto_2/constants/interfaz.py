@@ -24,7 +24,6 @@ TEXTO = "#DDDDDD"
 TEXTO_ACTIVO = "#FFFFFF"
 TEXTO_INACTIVO = "#777777"
 TEXTO_SECUNDARIO = "#999999"
-TEXTO_PISTA = "#555555"
 TEXTO_PUERTO = "#888888"
 VERDE = "#5ACD8A"            # registros distintos de cero
 NARANJA = "#E0934A"          # registro interno escrito en este ciclo
@@ -40,11 +39,14 @@ FUENTE_MARCO = ("Courier", 9, "bold")
 FUENTE_TITULO = ("Courier", 12, "bold")
 FUENTE_NORMAL = ("Courier", 10)
 FUENTE_CODIGO = ("DejaVu Sans Mono", 10)
+FUENTE_TABLA = ("DejaVu Sans Mono", 9)
+ALTO_FILA_TABLA = 17
 
 # Ventana principal
 TITULO_VENTANA = "Simulador RISC-V RV32GC"
 FRACCION_PANTALLA = 0.92     # la ventana ocupa este porcentaje de la pantalla
 ANCHO_EDITOR = 40            # en caracteres
+ANCHO_NUMEROS_LINEA = 36     # en píxeles
 TIPOS_ARCHIVO = (("Ensamblador RISC-V", "*.s *.S *.asm"), ("Todos", "*"))
 
 # Ejecución a ritmo (especificación 9b): milisegundos reales entre ciclos.

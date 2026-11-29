@@ -40,6 +40,7 @@ class Sesion:
         # Cada entrada: un Resumen por procesador de la misma ejecución.
         self.historial: deque[tuple[Resumen, ...]] = deque(maxlen=HISTORIAL_EJECUCIONES)
         self._registrada = False
+        self.pasos = 0   # llamadas a paso() desde que se cargó: "◀ Atrás" las repite menos una
 
     def cargar(self, fuente: str, nombres: tuple[str, ...]) -> None:
         """Ensambla y carga en cada procesador. Lanza ErrorEnsamblador si el código falla."""
@@ -48,10 +49,24 @@ class Sesion:
         self.reiniciar()
 
     def reiniciar(self) -> None:
+        self._volver_al_inicio()
+        self._registrada = False
+
+    def _volver_al_inicio(self) -> None:
         for cpu in self.procesadores:
             cpu.cargar(self.programa)
         self.instantaneas = [None] * len(self.procesadores)
-        self._registrada = False
+        self.pasos = 0
+
+    def retroceder(self) -> None:
+        """Vuelve un paso atrás. La simulación es determinista:
+        recargar y repetir pasos - 1 deja exactamente el estado anterior."""
+        objetivo = self.pasos - 1
+        if objetivo < 0:
+            return
+        self._volver_al_inicio()   # el historial ya registrado se conserva
+        for _ in range(objetivo):
+            self.paso()
 
     @property
     def cargada(self) -> bool:
@@ -67,9 +82,12 @@ class Sesion:
         Los dos avanzan un ciclo de SU reloj; el tiempo de cada uno se lee
         en Instantanea.tiempo_ps.
         """
+        if self.terminada:
+            return self.instantaneas
         for i, cpu in enumerate(self.procesadores):
             if not cpu.terminado:
                 self.instantaneas[i] = cpu.paso()
+        self.pasos += 1
         self._registrar_si_termino()
         return self.instantaneas
 

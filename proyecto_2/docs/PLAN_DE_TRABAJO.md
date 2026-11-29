@@ -169,6 +169,11 @@ Falta en D1: F, D, A y Zicsr en `constants/isa.py`. D5 y D6 completos (27/11): d
 el multiciclo le agrega IR/A/B/ALUOut/MDR), FSM derivada de `FASES_POR_CLASE` (`interfaz/diagrama_fsm.py`)
 y vistas con la disposición del proyecto anterior (`interfaz/vistas.py`).
 
+**Avance (28/11):** interfaz de uniciclo y multiciclo migrada completa: "◀ Atrás" (la sesión repite
+los pasos menos uno), números de línea en el editor, aviso de código sin ensamblar, letras de los
+diagramas que escalan con el dibujo y tabla de memoria incremental. Lo único pendiente de la parte
+de Daniel: correr código C.
+
 **Reasignación (26/11):** la ventana principal y las métricas (antes Y1 y Y2) pasan a
 Daniel como D10 y D11; Yherland se queda con los segmentados, su vista y F/D/A/Zicsr.
 Base de D10/D11 y D8 hecha: `interfaz/app.py`, `interfaz/sesion.py` (lógica sin tkinter,

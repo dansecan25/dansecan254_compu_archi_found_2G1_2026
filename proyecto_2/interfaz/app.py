@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from constants.interfaz import (
     ANCHO_EDITOR,
+    ANCHO_NUMEROS_LINEA,
     BLOQUE,
     BORDE,
     CAMPO,
@@ -24,8 +25,11 @@ from constants.interfaz import (
     FONDO_BARRA,
     FRACCION_PANTALLA,
     FUENTE_CODIGO,
+    FUENTE_MARCO,
     FUENTE_NORMAL,
     FUENTE_PEQUENA,
+    FUENTE_TABLA,
+    ALTO_FILA_TABLA,
     PS_POR_NS,
     RESALTADO,
     RITMO_INICIAL_MS,
@@ -56,8 +60,8 @@ def aplicar_estilo(raiz: tk.Tk) -> None:
                      bordercolor=BORDE)
     estilo.map("TButton", background=[("active", SELECCION), ("disabled", FONDO)])
     estilo.configure("Treeview", background=CAMPO, fieldbackground=CAMPO, foreground=TEXTO,
-                     font=FUENTE_CODIGO)
-    estilo.configure("Treeview.Heading", background=BLOQUE, foreground=TEXTO, relief="flat",
+                     font=FUENTE_TABLA, rowheight=ALTO_FILA_TABLA)
+    estilo.configure("Treeview.Heading", background=BLOQUE, foreground=TEXTO, relief="flat", font=FUENTE_MARCO,
                      lightcolor=BLOQUE, darkcolor=BLOQUE, bordercolor=BORDE)
     estilo.map("Treeview.Heading", background=[("active", SELECCION)])
     estilo.map("Treeview", background=[("selected", SELECCION)])
@@ -85,6 +89,7 @@ class App:
         self.sesion = Sesion()
         self._ritmo_id: str | None = None
         self._automatico = False
+        self._poniendo_codigo = False
 
         self.raiz.columnconfigure((1, 2), weight=1, uniform="procesador")
         self.raiz.rowconfigure(1, weight=1)
@@ -114,12 +119,13 @@ class App:
         ttk.Button(barra, text="Ensamblar y cargar", command=self._cargar).pack(side="left", padx=(4, 16))
 
         self._botones = [
-            ttk.Button(barra, text="Paso", command=lambda: self._ejecutar(self.sesion.paso)),
+            ttk.Button(barra, text="◀ Atrás", command=self._retroceder),
+            ttk.Button(barra, text="Paso ▶", command=lambda: self._ejecutar(self.sesion.paso)),
             ttk.Button(barra, text="A ritmo", command=self._alternar_ritmo),
         ]
         for boton in self._botones:
             boton.pack(side="left", padx=2)
-        self.boton_ritmo = self._botones[1]
+        self.boton_ritmo = self._botones[-1]
         valor_ritmo = tk.Label(barra, bg=FONDO_BARRA, fg=TEXTO, font=FUENTE_PEQUENA, width=16, anchor="w")
         self.ritmo = tk.Scale(barra, from_=RITMO_MIN_MS, to=RITMO_MAX_MS, orient="horizontal",
                               length=140, showvalue=False, bg=FONDO_BARRA, highlightthickness=0,
@@ -148,14 +154,45 @@ class App:
         marco.rowconfigure(0, weight=1)
         self.editor = tk.Text(marco, width=ANCHO_EDITOR, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO,
                               font=FUENTE_CODIGO, undo=True, wrap="none")
+        # Números de línea: los errores del ensamblador se reportan por línea.
+        self.numeros = tk.Canvas(marco, width=ANCHO_NUMEROS_LINEA, bg=FONDO_BARRA, highlightthickness=0)
         barra = ttk.Scrollbar(marco, orient="vertical", command=self.editor.yview)
-        self.editor.configure(yscrollcommand=barra.set)
-        self.editor.grid(row=0, column=0, sticky="nsew")
-        barra.grid(row=0, column=1, sticky="ns")
+
+        def desplazar(*posicion):
+            barra.set(*posicion)
+            self._dibujar_numeros()
+
+        self.editor.configure(yscrollcommand=desplazar)
+        self.numeros.grid(row=0, column=0, sticky="ns")
+        self.editor.grid(row=0, column=1, sticky="nsew")
+        barra.grid(row=0, column=2, sticky="ns")
+        marco.columnconfigure(1, weight=1)
         self.editor.tag_configure("error", background=ERROR)
+        self.editor.bind("<<Modified>>", self._codigo_cambiado)
+        self.editor.bind("<Configure>", lambda _evento: self._dibujar_numeros())
         self.mensaje = tk.Label(marco, bg=FONDO, fg=ERROR, font=FUENTE_NORMAL, anchor="w",
                                 justify="left", wraplength=ANCHO_EDITOR * 8)
-        self.mensaje.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.mensaje.grid(row=1, column=0, columnspan=3, sticky="ew")
+
+    def _dibujar_numeros(self) -> None:
+        self.numeros.delete("all")
+        indice = self.editor.index("@0,0")
+        while (linea := self.editor.dlineinfo(indice)) is not None:
+            numero = indice.split(".")[0]
+            self.numeros.create_text(ANCHO_NUMEROS_LINEA - 4, linea[1], anchor="ne", text=numero,
+                                     fill=TEXTO_SECUNDARIO, font=FUENTE_CODIGO)
+            indice = self.editor.index(f"{indice}+1line")
+            if self.editor.compare(indice, ">=", "end"):
+                break
+
+    def _codigo_cambiado(self, _evento=None) -> None:
+        if not self.editor.edit_modified():
+            return
+        self.editor.edit_modified(False)
+        self._dibujar_numeros()
+        if self.sesion.cargada and not self._poniendo_codigo:
+            self.mensaje.config(text="El código cambió: presione «Ensamblar y cargar» para simularlo.",
+                                fg=TEXTO_SECUNDARIO)
 
     def _crear_historial(self) -> None:
         marco = tk.Frame(self.raiz, bg=FONDO, padx=6, pady=6)
@@ -172,8 +209,12 @@ class App:
     # --- Acciones --------------------------------------------------------------
 
     def _poner_codigo(self, texto: str) -> None:
+        self._poniendo_codigo = True
         self.editor.delete("1.0", "end")
         self.editor.insert("1.0", texto)
+        self.editor.update_idletasks()
+        self._codigo_cambiado()
+        self._poniendo_codigo = False
 
     def _abrir(self) -> None:
         ruta = filedialog.askopenfilename(initialdir=EJEMPLOS, filetypes=TIPOS_ARCHIVO)
@@ -196,13 +237,17 @@ class App:
             self.sesion.procesadores = []
             self.editor.tag_add("error", f"{error.numero_linea}.0", f"{error.numero_linea}.end")
             self.editor.see(f"{error.numero_linea}.0")
-            self.mensaje.config(text=str(error))
+            self.mensaje.config(text=str(error), fg=ERROR)
             for panel in self.paneles:
                 panel.limpiar()
             self._habilitar_ejecucion(False)
             return
         self._habilitar_ejecucion(True)
         self._refrescar()
+
+    def _retroceder(self) -> None:
+        self._detener_ritmo()
+        self._ejecutar(self.sesion.retroceder)
 
     def _reiniciar(self) -> None:
         self._detener_ritmo()

@@ -102,6 +102,32 @@ class PruebasSesion(unittest.TestCase):
         self.assertFalse(sesion.ejecutar_hasta("riesgo_control"))   # terminó sin otro branch
         self.assertTrue(sesion.terminada)
 
+    def test_retroceder_deja_el_estado_del_paso_anterior(self):
+        sesion = Sesion()
+        sesion.cargar((EJEMPLOS / "ordenar_enteros_godbolt_O1.s").read_text(), AMBOS)
+        for _ in range(30):
+            sesion.paso()
+        esperado = [(i.ciclo, i.pc, i.registros, i.etapas) for i in sesion.instantaneas]
+        memoria = [bytes(cpu.memoria.datos) for cpu in sesion.procesadores]
+        sesion.paso()
+        sesion.retroceder()
+        self.assertEqual([(i.ciclo, i.pc, i.registros, i.etapas) for i in sesion.instantaneas], esperado)
+        self.assertEqual([bytes(cpu.memoria.datos) for cpu in sesion.procesadores], memoria)
+
+    def test_retroceder_al_inicio_y_tras_terminar(self):
+        sesion = Sesion()
+        sesion.cargar("li a0, 1\nli a1, 2\n", AMBOS)
+        sesion.retroceder()                         # sin pasos: no hace nada
+        self.assertEqual(sesion.instantaneas, [None, None])
+        sesion.paso()
+        sesion.retroceder()
+        self.assertEqual(sesion.instantaneas, [None, None])
+        sesion.ejecutar_todo()
+        sesion.retroceder()
+        self.assertFalse(sesion.terminada)
+        sesion.ejecutar_todo()
+        self.assertEqual(len(sesion.historial), 1)   # no se registra dos veces
+
     def test_error_de_ensamblado_con_linea(self):
         with self.assertRaises(ErrorEnsamblador) as contexto:
             Sesion().cargar("nop\ninstruccion_rara a0\n", AMBOS)
