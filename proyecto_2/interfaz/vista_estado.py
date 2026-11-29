@@ -11,13 +11,18 @@ Solo se actualiza lo que cambió: la memoria puede tener miles de palabras
 lenta la ejecución a ritmo.
 """
 
+import sys
 import tkinter as tk
+from array import array
 from tkinter import ttk
 
 from constants.interfaz import FONDO_PANEL, FUENTE_PEQUENA, TEXTO, TEXTO_SECUNDARIO, VERDE
 from constants.registros import BANCO_ENTERO, BANCO_FLOTANTE, NOMBRES_ABI_ENTEROS, NOMBRES_ABI_FLOTANTES
 from simulador.nucleo.memoria import Memoria
-from utils.bits import con_signo
+from utils.bits import alinear, con_signo
+
+TIPO_PALABRA = "I"   # entero sin signo de 32 bits en array
+BYTES_PALABRA = 4
 
 
 class _TablaIncremental(ttk.Treeview):
@@ -93,17 +98,25 @@ class TablaMemoria(_TablaIncremental):
     def __init__(self, padre: tk.Misc):
         super().__init__(padre, (("Dirección", 90), ("Hex", 95), ("Decimal", 105)))
         self._memoria: Memoria | None = None
-        self._crudos: dict[int, int] = {}   # para no formatear miles de filas sin cambios
+        self._copia = array(TIPO_PALABRA)   # lo último dibujado, para comparar en bloque
 
     def limpiar(self) -> None:
         super().limpiar()
-        self._crudos.clear()
+        self._copia = array(TIPO_PALABRA)
 
     def mostrar(self, memoria: Memoria) -> None:
         if memoria is not self._memoria:   # programa nuevo o reiniciado
             self.limpiar()
             self._memoria = memoria
-        for direccion, valor in memoria.palabras(0, memoria.ultima_direccion):
-            if self._crudos.get(direccion) != valor:
-                self._crudos[direccion] = valor
+        fin = min(alinear(memoria.ultima_direccion + 1, BYTES_PALABRA), memoria.tamano)
+        actual = array(TIPO_PALABRA, bytes(memoria.datos[:fin]))
+        if sys.byteorder != "little":   # la memoria RISC-V es little-endian
+            actual.byteswap()
+        if actual == self._copia:       # comparación en C: lo común es que nada cambie
+            return
+        previa = self._copia
+        for i, valor in enumerate(actual):
+            if i >= len(previa) or previa[i] != valor:
+                direccion = i * BYTES_PALABRA
                 self._poner(str(direccion), (f"0x{direccion:08x}", f"0x{valor:08x}", con_signo(valor)))
+        self._copia = actual

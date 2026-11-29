@@ -25,6 +25,7 @@ from constants.interfaz import (
 Punto = tuple[int, int]
 FORMA_FLECHA = (5, 7, 3)
 ANCHO_MINIMO = 1
+TAMANO_LETRA_MINIMO = 6
 
 
 class Cable:
@@ -195,7 +196,13 @@ def ruta_ortogonal(inicio: Punto, fin: Punto, horizontal_primero: bool = True) -
 
 
 class LienzoEscalable(tk.Canvas):
-    """Canvas dibujado en coordenadas fijas (ANCHO x ALTO) que se escala al ancho disponible."""
+    """Canvas dibujado en coordenadas fijas (ANCHO x ALTO) que se escala al ancho disponible.
+
+    Canvas.scale() mueve coordenadas pero no cambia el tamaño de letra ni el
+    ancho de ajuste de los textos, que entonces se salían de sus bloques al
+    achicarse la ventana. Aquí cada texto recuerda su letra base y se escala
+    con el resto del dibujo.
+    """
     ANCHO = 100
     ALTO = 100
 
@@ -204,7 +211,33 @@ class LienzoEscalable(tk.Canvas):
         super().__init__(padre, width=ANCHO_MINIMO, height=self.ALTO, bg=FONDO_PANEL,
                          highlightthickness=0, **opciones)
         self._escala = 1.0
+        self._textos: dict[int, dict] = {}   # id -> opciones base (font, width) sin escalar
         self.bind("<Configure>", self._ajustar)
+
+    def _escalar(self, base: dict) -> dict:
+        escaladas = {}
+        if "font" in base:
+            familia, tamano, *estilo = base["font"]
+            escaladas["font"] = (familia, max(TAMANO_LETRA_MINIMO, round(tamano * self._escala)), *estilo)
+        if "width" in base:
+            escaladas["width"] = round(base["width"] * self._escala)
+        return escaladas
+
+    def create_text(self, *args, **opciones) -> int:
+        base = {clave: opciones[clave] for clave in ("font", "width") if clave in opciones}
+        identificador = super().create_text(*args, **{**opciones, **self._escalar(base)})
+        if base:
+            self._textos[identificador] = base
+        return identificador
+
+    def itemconfigure(self, item, cnf=None, **opciones):
+        if item in self._textos and any(clave in opciones for clave in ("font", "width")):
+            base = self._textos[item]
+            base.update({clave: opciones[clave] for clave in ("font", "width") if clave in opciones})
+            opciones.update(self._escalar(base))
+        return super().itemconfigure(item, cnf, **opciones)
+
+    itemconfig = itemconfigure
 
     def _ajustar(self, evento: tk.Event) -> None:
         escala = evento.width / self.ANCHO
@@ -212,4 +245,6 @@ class LienzoEscalable(tk.Canvas):
             return
         self.scale("all", 0, 0, escala / self._escala, escala / self._escala)
         self._escala = escala
+        for identificador, base in self._textos.items():
+            super().itemconfigure(identificador, **self._escalar(base))
         self.configure(height=int(self.ALTO * escala))
