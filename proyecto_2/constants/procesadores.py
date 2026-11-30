@@ -28,8 +28,18 @@ FASES_POR_CLASE = {
     "store":  (IF, ID, EX, MEM),
     "branch": (IF, ID, EX),
     "jump":   (IF, ID, EX, WB),     # WB escribe la dirección de retorno en rd
+    "fpu":    (IF, ID, EX, WB),
+    "amo":    (IF, ID, EX, MEM, WB),  # MEM lee, opera y escribe; WB guarda el valor anterior
+    "csr":    (IF, ID, EX, WB),     # EX lee y escribe el CSR; WB guarda el valor anterior
     "system": (IF, ID),
 }
+
+# Clases que pasan por la memoria de datos y las que traen de ella el valor de rd
+# (este último solo está disponible al final de MEM: no se puede adelantar desde EX).
+CLASES_DE_MEMORIA = ("load", "store", "amo")
+CLASES_CON_DATO_DE_MEMORIA = ("load", "amo")
+# Clases cuyo valor de rd sale de EX (ALU, MUL/DIV, FPU o CSR) y no de la memoria.
+CLASES_CON_RESULTADO_DE_EX = ("alu", "mul", "div", "fpu", "jump", "csr")
 
 # Bloques del diagrama. Los diagramas usan exactamente estos nombres.
 PC = "pc"
@@ -39,6 +49,7 @@ BANCO_REGISTROS = "banco_registros"
 EXTENSOR_SIGNO = "extensor_signo"
 ALU = "alu"
 MUL_DIV = "mul_div"
+FPU = "fpu"
 MEMORIA_DATOS = "memoria_datos"
 SUMADOR_PC = "sumador_pc"
 SUMADOR_SALTO = "sumador_salto"
@@ -47,6 +58,16 @@ MUX_WB = "mux_wb"
 MUX_PC = "mux_pc"
 UNIDAD_RIESGOS = "unidad_riesgos"
 UNIDAD_ADELANTAMIENTO = "unidad_adelantamiento"
+# Solo en el diagrama del segmentado: se encienden junto con la unidad de adelantamiento.
+MUX_ADELANTO_A = "mux_adelanto_a"
+MUX_ADELANTO_B = "mux_adelanto_b"
+
+# Registros de segmentación, por la etapa que los lee (IF/ID lo lee ID, etc.).
+REGISTRO_IF_ID = "registro_if_id"
+REGISTRO_ID_EX = "registro_id_ex"
+REGISTRO_EX_MEM = "registro_ex_mem"
+REGISTRO_MEM_WB = "registro_mem_wb"
+REGISTRO_QUE_LEE = {ID: REGISTRO_IF_ID, EX: REGISTRO_ID_EX, MEM: REGISTRO_EX_MEM, WB: REGISTRO_MEM_WB}
 
 # Bloques que usa cada fase, comunes a todas las clases (EX depende de la clase).
 UNIDADES_POR_FASE = {
@@ -67,6 +88,9 @@ UNIDADES_EX_POR_CLASE = {
     "store":  _CALCULO_CON_INMEDIATO,
     "branch": _CALCULO_DE_SALTO,
     "jump":   _CALCULO_DE_SALTO,
+    "fpu":    frozenset((FPU,)),
+    "amo":    frozenset((ALU,)),           # dirección = rs1, sin inmediato
+    "csr":    frozenset((ALU,)),
 }
 
 # Registros internos del multiciclo: guardan el resultado de una fase para la

@@ -17,6 +17,7 @@ class RegistroSegmentacion:
     instruccion: Instruccion
     a: int = 0
     b: int = 0
+    c: int = 0          # rs3: solo fmadd y familia
     resultado: int = 0
 
 
@@ -39,6 +40,7 @@ class Segmentado(Procesador):
         self.etapas["IF"] = self._buscar()
         busqueda, decodificacion, ejecucion, memoria, escritura = self.etapas.values()
         textos = {nombre: etapa.instruccion.texto if etapa else None for nombre, etapa in self.etapas.items()}
+        clases = {nombre: etapa.instruccion.clase if etapa else None for nombre, etapa in self.etapas.items()}
         eventos = []
 
         # WB escribe antes de que ID lea el banco en este mismo ciclo.
@@ -46,7 +48,7 @@ class Segmentado(Procesador):
             self._escribir_destino(escritura.instruccion, escritura.resultado)
             self.metricas.instrucciones += 1
 
-        if memoria is not None and memoria.instruccion.clase in ("load", "store"):
+        if memoria is not None and memoria.instruccion.clase in hardware.CLASES_DE_MEMORIA:
             leido = self._acceder_memoria(memoria.instruccion, memoria.resultado, memoria.b)
             if leido is not None:
                 memoria.resultado = leido
@@ -54,12 +56,12 @@ class Segmentado(Procesador):
         destino_salto = None
         if ejecucion is not None:
             ins = ejecucion.instruccion
-            a, b, adelantamientos = self._operandos_ex(ejecucion, memoria, escritura)
+            a, b, c, adelantamientos = self._operandos_ex(ejecucion, memoria, escritura)
             self.metricas.adelantamientos += adelantamientos
             if adelantamientos:
                 eventos.extend(("riesgo_datos", "adelantamiento"))
             ejecucion.b = b  # MEM usa el dato de rs2 en los stores.
-            ejecucion.resultado = semantica.calcular(ins, a, b)
+            ejecucion.resultado = self._calcular(ins, a, b, c)
             if ins.clase in ("branch", "jump"):
                 eventos.append("riesgo_control")
                 if ins.clase == "jump" or ejecucion.resultado:
@@ -84,7 +86,7 @@ class Segmentado(Procesador):
             siguiente_id = decodificacion
         else:
             if decodificacion is not None:
-                decodificacion.a, decodificacion.b = self._operandos(decodificacion.instruccion)
+                decodificacion.a, decodificacion.b, decodificacion.c = self._operandos(decodificacion.instruccion)
                 siguiente_ex = decodificacion
             if busqueda is not None:
                 self.pc += busqueda.instruccion.tamano
@@ -93,7 +95,7 @@ class Segmentado(Procesador):
         self.etapas.update(IF=None, ID=siguiente_id, EX=siguiente_ex, MEM=ejecucion, WB=memoria)
         self.metricas.tiempo_ps += self.periodo_ps
         self.terminado = self._es_fin(self.pc) and all(etapa is None for etapa in self.etapas.values())
-        return self._instantanea(textos, unidades, tuple(eventos))
+        return self._instantanea(textos, unidades, tuple(eventos), clases=clases)
 
     @staticmethod
     def _depende_de(ins: Instruccion, productor: RegistroSegmentacion | None) -> bool:
@@ -105,9 +107,9 @@ class Segmentado(Procesador):
         """Indica si ID necesita insertar una burbuja antes de pasar a EX."""
 
     def _operandos_ex(self, ejecucion: RegistroSegmentacion, memoria: RegistroSegmentacion | None,
-                      escritura: RegistroSegmentacion | None) -> tuple[int, int, int]:
+                      escritura: RegistroSegmentacion | None) -> tuple[int, int, int, int]:
         """Devuelve los operandos para EX y la cantidad de adelantamientos."""
-        return ejecucion.a, ejecucion.b, 0
+        return ejecucion.a, ejecucion.b, ejecucion.c, 0
 
     def _buscar(self) -> RegistroSegmentacion | None:
         if self._es_fin(self.pc):
@@ -128,7 +130,7 @@ class Segmentado(Procesador):
             unidades.add(hardware.UNIDAD_RIESGOS)
         if ejecucion := self.etapas["EX"]:
             unidades.update(hardware.UNIDADES_EX_POR_CLASE.get(ejecucion.instruccion.clase, ()))
-        if (memoria := self.etapas["MEM"]) and memoria.instruccion.clase in ("load", "store"):
+        if (memoria := self.etapas["MEM"]) and memoria.instruccion.clase in hardware.CLASES_DE_MEMORIA:
             unidades.update(hardware.UNIDADES_POR_FASE[hardware.MEM])
         if (escritura := self.etapas["WB"]) and escritura.instruccion.destino is not None:
             unidades.update(hardware.UNIDADES_POR_FASE[hardware.WB])

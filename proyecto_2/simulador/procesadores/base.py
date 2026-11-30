@@ -13,12 +13,15 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from constants.isa import ACCESO_MEMORIA
+from constants.isa import ACCESO_MEMORIA, TAMANO_ATOMICA
 from constants.memoria import DIRECCION_FIN, PILA_INICIAL, TAMANO_MEMORIA
 from constants.procesadores import LIMITE_CICLOS, MNEMONICOS_FIN
-from constants.registros import REGISTRO_RA, REGISTRO_SP
+from constants.registros import BANCO_FLOTANTE, REGISTRO_RA, REGISTRO_SP, SIN_BANCO
+from simulador.isa import rv32a, semantica, zicsr
 from simulador.isa.instruccion import Instruccion
-from simulador.nucleo.memoria import Memoria
+from simulador.isa.punto_flotante import CAJA_NAN
+from simulador.nucleo.csr import ArchivoCSR
+from simulador.nucleo.memoria import ErrorMemoria, Memoria
 from simulador.nucleo.programa import Programa
 from simulador.nucleo.registros import BancoRegistros
 
@@ -47,6 +50,8 @@ class Instantanea:
     # Solo multiciclo: IR, A, B, ALUOut y MDR (nombre del bloque -> valor).
     registros_internos: dict[str, int] = field(default_factory=dict)
     fsm: EstadoFSM | None = None
+    # Solo segmentados: etapa -> clase de la instrucción que la ocupa (None si está vacía).
+    clases: dict[str, str | None] = field(default_factory=dict)
 
 
 @dataclass
@@ -72,6 +77,8 @@ class Procesador(ABC):
         self.regs = BancoRegistros()
         self.memoria = Memoria(TAMANO_MEMORIA)
         self.metricas = Metricas()
+        self.csr = ArchivoCSR(self.metricas)
+        self.reserva: int | None = None   # dirección reservada por lr.w
         self.pc = 0
         self.terminado = True   # hasta que se cargue un programa
 
@@ -82,6 +89,8 @@ class Procesador(ABC):
         self.memoria.cargar_imagen(0, programa.imagen_texto)
         self.memoria.cargar_imagen(programa.base_datos, programa.imagen_datos)
         self.metricas = Metricas()
+        self.csr = ArchivoCSR(self.metricas)
+        self.reserva = None
         self.pc = programa.entrada
         self.terminado = False
         self.regs.escribir(REGISTRO_SP, PILA_INICIAL)
@@ -118,21 +127,68 @@ class Procesador(ABC):
         except KeyError:
             raise RuntimeError(f"El PC 0x{pc:08x} no apunta a una instrucción del programa") from None
 
-    def _operandos(self, ins: Instruccion) -> tuple[int, int]:
-        return self.regs.leer(ins.rs1), self.regs.leer(ins.rs2)
+    def _leer_registro(self, banco: str, indice: int) -> int:
+        if banco == SIN_BANCO:
+            return 0
+        return self.regs.leer_f(indice) if banco == BANCO_FLOTANTE else self.regs.leer(indice)
+
+    def _operandos(self, ins: Instruccion) -> tuple[int, int, int]:
+        """Valores de rs1, rs2 y rs3, cada uno de su banco (x o f)."""
+        _, banco1, banco2, banco3 = ins.bancos
+        return (self._leer_registro(banco1, ins.rs1), self._leer_registro(banco2, ins.rs2),
+                self._leer_registro(banco3, ins.rs3))
+
+    def _calcular(self, ins: Instruccion, a: int, b: int, c: int = 0) -> int:
+        """Etapa EX. Las de punto flotante acumulan sus banderas en fflags;
+        las de Zicsr leen y escriben aquí su CSR (el resultado es el valor anterior)."""
+        resultado, banderas = semantica.calcular_con_banderas(ins, a, b, c, self.csr.frm)
+        self.csr.acumular(banderas)
+        if ins.clase == "csr":
+            anterior = self.csr.leer(ins.imm)
+            nuevo = zicsr.nuevo_valor(ins, anterior, resultado)
+            if nuevo is not None:
+                self.csr.escribir(ins.imm, nuevo)
+            return anterior
+        return resultado
 
     def _acceder_memoria(self, ins: Instruccion, direccion: int, dato: int) -> int | None:
-        """Etapa MEM: lee (load) o escribe (store). Devuelve el valor leído o None."""
+        """Etapa MEM: lee (load), escribe (store) o las dos (amo). Devuelve el valor leído o None."""
+        if ins.clase == "amo":
+            return self._atomica(ins, direccion, dato)
         n_bytes, con_signo = ACCESO_MEMORIA[ins.mnemonico]
         if ins.clase == "load":
-            return self.memoria.leer(direccion, n_bytes, con_signo)
+            valor = self.memoria.leer(direccion, n_bytes, con_signo)
+            # Un float simple en un registro f de 64 bits va con NaN-boxing.
+            return valor | CAJA_NAN if ins.bancos[0] == BANCO_FLOTANTE and n_bytes < 8 else valor
         self.memoria.escribir(direccion, dato, n_bytes)
         return None
 
+    def _atomica(self, ins: Instruccion, direccion: int, dato: int) -> int:
+        """Lee, opera y escribe en el mismo acceso; rd recibe el valor anterior (rv32a.py)."""
+        if direccion % TAMANO_ATOMICA:
+            raise ErrorMemoria(f"Acceso atómico desalineado: 0x{direccion:08x}")
+        anterior = self.memoria.leer(direccion, TAMANO_ATOMICA)
+        if ins.mnemonico == rv32a.LR:
+            self.reserva = direccion
+            return anterior
+        if ins.mnemonico == rv32a.SC:
+            valida, self.reserva = self.reserva == direccion, None
+            if valida:
+                self.memoria.escribir(direccion, dato, TAMANO_ATOMICA)
+            return rv32a.SC_EXITO if valida else rv32a.SC_FALLO
+        self.memoria.escribir(direccion, rv32a.OPERACIONES_AMO[ins.mnemonico](anterior, dato),
+                              TAMANO_ATOMICA)
+        return anterior
+
     def _escribir_destino(self, ins: Instruccion, valor: int) -> None:
         """Etapa WB. Las escrituras a x0 ya se descartan en el decodificador (destino=None)."""
-        if ins.destino is not None:
-            self.regs.escribir(ins.rd, valor)
+        if ins.destino is None:
+            return
+        banco, indice = ins.destino
+        if banco == BANCO_FLOTANTE:
+            self.regs.escribir_f(indice, valor)
+        else:
+            self.regs.escribir(indice, valor)
 
     def _es_fin(self, pc: int) -> bool:
         """main hizo 'ret' o la ejecución pasó la última instrucción."""
@@ -145,7 +201,8 @@ class Procesador(ABC):
     def _instantanea(self, etapas: dict[str, str | None], unidades: frozenset[str],
                      eventos: tuple[str, ...] = (),
                      internos: dict[str, int] | None = None,
-                     fsm: EstadoFSM | None = None) -> Instantanea:
+                     fsm: EstadoFSM | None = None,
+                     clases: dict[str, str | None] | None = None) -> Instantanea:
         return Instantanea(
             ciclo=self.metricas.ciclos,
             tiempo_ps=self.metricas.tiempo_ps,
@@ -157,4 +214,5 @@ class Procesador(ABC):
             eventos=eventos,
             registros_internos=dict(internos or {}),
             fsm=fsm,
+            clases=dict(clases or {}),
         )

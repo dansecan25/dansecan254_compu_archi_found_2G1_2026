@@ -6,7 +6,7 @@ Migrado de UnicleDiagram (Front/vista_uniciclo.py) y MultiDiagram
     instrucción ("lw" in instr...); ahora llegan del simulador
     (Instantanea.unidades_activas), con los mismos nombres que usa constants;
   * faltaban el mux de la ALU, el de escritura, el del PC, el sumador de saltos
-    y MUL/DIV; +4 volvía al PC sin pasar por el mux, así que un salto no tenía
+    MUL/DIV y la FPU; +4 volvía al PC sin pasar por el mux, así que un salto no tenía
     por dónde llegar al PC;
   * el multiciclo era otro dibujo, sin muxes ni extensor ni control y sin cables
     entre los registros internos y la ruta.
@@ -25,6 +25,7 @@ from constants.procesadores import (
     CONTROL,
     ETAPAS,
     EXTENSOR_SIGNO,
+    FPU,
     MEMORIA_DATOS,
     MEMORIA_INSTRUCCIONES,
     MUL_DIV,
@@ -83,6 +84,10 @@ CABLES = (
     (((545, 189), (585, 189), (585, 130), (722, 130), (722, 170), (730, 170)), {UNIDAD_ALU, MUX_WB}),
     (((690, 190), (730, 190)), {MEMORIA_DATOS, MUX_WB}),
     (((545, 263), (722, 263), (722, 210), (730, 210)), {MUL_DIV, MUX_WB}),
+    # FPU (F/D): lee los mismos puertos del banco y entrega por la misma entrada del mux
+    (((385, 165), (466, 165), (466, 300), (485, 300)), {FPU}),
+    (((385, 185), (420, 185), (420, 311), (485, 311)), {FPU}),
+    (((545, 305), (722, 305), (722, 210), (730, 210)), {FPU, MUX_WB}),
     (((750, 190), (770, 190), (770, 345), (262, 345), (262, 245), (285, 245)), {MUX_WB, BANCO_REGISTROS}),
 )
 
@@ -128,6 +133,7 @@ class DiagramaRutaDatos(LienzoEscalable):
             MUX_ALU: Multiplexor(self, 440, 188, 20, 50),
             UNIDAD_ALU: ALU(self, 485, 149),
             MUL_DIV: Bloque(self, 485, 245, 60, 36, "MUL/DIV"),
+            FPU: Bloque(self, 485, 290, 60, 28, "FPU"),
             SUMADOR_SALTO: Sumador(self, 490, 40),
             MEMORIA_DATOS: BloqueMemoria(self, 600, 140, 90, 100, "Memoria\nde datos"),
             MUX_WB: Multiplexor(self, 730, 150, 20, 80, entradas=3),

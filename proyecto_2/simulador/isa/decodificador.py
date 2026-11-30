@@ -2,89 +2,150 @@
 
 El ensamblador decodifica lo que acaba de codificar: así lo que ejecuta el
 procesador sale del binario, igual que en hardware, y no del texto.
+
+Cada instrucción se reconoce por una máscara (los bits fijos según su
+formato) y el patrón que esos bits deben tener. Se prueban de la más
+específica a la menos: p. ej. fcvt.w.s y fcvt.wu.s solo difieren en rs2,
+y en las de punto flotante funct3 es el modo de redondeo, no un selector.
 """
 
+from typing import NamedTuple
+
 from constants.isa import (
+    AMO,
     B,
+    CSR,
+    CSR_I,
     FENCE,
     I_DESPLAZAMIENTO,
     INSTRUCCIONES,
     J,
-    OPCODE_AUIPC,
-    OPCODE_JAL,
-    OPCODE_LUI,
-    OPCODE_OP,
-    OPCODE_OP_IMM,
-    OPCODE_SYSTEM,
     R,
+    R2,
+    R4,
     S,
     SISTEMA,
     TAMANO_INSTRUCCION,
     TAMANO_INSTRUCCION_COMPRIMIDA,
     U,
 )
-from constants.registros import BANCO_ENTERO, REGISTRO_CERO
+from constants.registros import BANCO_ENTERO, REGISTRO_CERO, SIN_BANCO
 from simulador.isa import compresion
+from simulador.isa.codificacion import codificar
 from simulador.isa.instruccion import Instruccion
 from utils.bits import campo, con_signo, sin_signo
 
-_FUNCT3_DESPLAZAMIENTOS = (0b001, 0b101)   # slli, srli/srai: funct7 distingue
+MASCARA_OPCODE = 0x0000007F
+MASCARA_FUNCT3 = 0x00007000
+MASCARA_FUNCT7 = 0xFE000000
+MASCARA_FUNCT5 = 0xF8000000   # atómicas: aq/rl no identifican la instrucción
+MASCARA_FMT = 0x06000000      # R4: formato del operando
+MASCARA_RS2 = 0x01F00000
+MASCARA_FUNCT12 = 0xFFF00000
 
 
-def _clave(opcode: int, funct3: int, funct7: int) -> tuple:
-    """Campos que identifican la instrucción según su opcode."""
-    if opcode in (OPCODE_LUI, OPCODE_AUIPC, OPCODE_JAL):
-        return (opcode,)
-    if opcode == OPCODE_OP or opcode == OPCODE_SYSTEM or (
-            opcode == OPCODE_OP_IMM and funct3 in _FUNCT3_DESPLAZAMIENTOS):
-        return opcode, funct3, funct7
-    return opcode, funct3
+class _Patron(NamedTuple):
+    mascara: int
+    valor: int
+    mnemonico: str
 
 
-_POR_CLAVE = {_clave(d.opcode, d.funct3, d.funct7): mnemonico for mnemonico, d in INSTRUCCIONES.items()}
+def _patron(mnemonico: str) -> _Patron:
+    d = INSTRUCCIONES[mnemonico]
+    mascara = MASCARA_OPCODE
+    if d.formato not in (U, J) and not d.con_rm:
+        mascara |= MASCARA_FUNCT3
+    if d.formato in (R, R2, I_DESPLAZAMIENTO):
+        mascara |= MASCARA_FUNCT7
+    elif d.formato == AMO:
+        mascara |= MASCARA_FUNCT5
+    elif d.formato == R4:
+        mascara |= MASCARA_FMT
+    elif d.formato == SISTEMA:
+        mascara |= MASCARA_FUNCT12 | MASCARA_FUNCT3
+    if d.rs2_fijo is not None:
+        mascara |= MASCARA_RS2
+    # Codificar con todos los campos variables en cero da exactamente los bits fijos.
+    valor = codificar(mnemonico) if d.formato not in (B, J) else d.opcode | (d.funct3 << 12)
+    return _Patron(mascara, valor & mascara, mnemonico)
+
+
+# Más bits fijos primero: así la más específica gana.
+_PATRONES = sorted((_patron(m) for m in INSTRUCCIONES), key=lambda p: -p.mascara.bit_count())
+
+# Qué operandos lee cada formato (rs1, rs2, rs3) y si escribe rd.
+_LEE = {
+    R: (True, True, False), R2: (True, False, False), R4: (True, True, True),
+    S: (True, True, False), B: (True, True, False), AMO: (True, True, False),
+    CSR: (True, False, False), CSR_I: (False, False, False),
+    U: (False, False, False), J: (False, False, False),
+    FENCE: (False, False, False), SISTEMA: (False, False, False),
+}
+_LEE_TIPO_I = (True, False, False)
+_SIN_DESTINO = (S, B, FENCE, SISTEMA)
+
+
+def identificar(palabra: int) -> str | None:
+    for patron in _PATRONES:
+        if palabra & patron.mascara == patron.valor:
+            return patron.mnemonico
+    return None
 
 
 def decodificar(palabra: int, pc: int, texto: str) -> Instruccion:
-    tamano = TAMANO_INSTRUCCION
+    tamano, real = TAMANO_INSTRUCCION, palabra
     if compresion.es_comprimida(palabra):
-        palabra = compresion.expandir(sin_signo(palabra, 16))
+        real = sin_signo(palabra, 16)
+        palabra = compresion.expandir(real)
         tamano = TAMANO_INSTRUCCION_COMPRIMIDA
 
-    opcode = campo(palabra, 6, 0)
-    funct3 = campo(palabra, 14, 12)
-    # En SYSTEM el campo distintivo es funct12 (ecall=0, ebreak=1), no funct7.
-    funct7 = campo(palabra, 31, 20) if opcode == OPCODE_SYSTEM else campo(palabra, 31, 25)
-    mnemonico = _POR_CLAVE.get(_clave(opcode, funct3, funct7))
+    mnemonico = identificar(palabra)
     if mnemonico is None:
-        raise ValueError(f"Instrucción ilegal 0x{palabra:08x} en 0x{pc:08x}")
+        raise ValueError(f"Instrucción ilegal 0x{real:08x} en 0x{pc:08x}")
 
-    formato = INSTRUCCIONES[mnemonico].formato
-    rd, rs1, rs2 = campo(palabra, 11, 7), campo(palabra, 19, 15), campo(palabra, 24, 20)
-    lee_rs1 = formato not in (U, J, FENCE, SISTEMA)
-    lee_rs2 = formato in (R, S, B)
-    escribe_rd = formato not in (S, B, FENCE, SISTEMA)
+    d = INSTRUCCIONES[mnemonico]
+    rd, rs1, rs2, rs3 = (campo(palabra, 11, 7), campo(palabra, 19, 15),
+                         campo(palabra, 24, 20), campo(palabra, 31, 27))
+    lee_rs1, lee_rs2, lee_rs3 = _LEE.get(d.formato, _LEE_TIPO_I)
+    if d.rs2_fijo is not None:
+        lee_rs2 = False
+    escribe_rd = d.formato not in _SIN_DESTINO
+    banco_rd, banco_rs1, banco_rs2, banco_rs3 = d.bancos
+    usados = (escribe_rd, lee_rs1, lee_rs2, lee_rs3)
+    bancos = "".join(banco if usado else SIN_BANCO for banco, usado in zip(d.bancos, usados))
+
+    def registro(banco: str, indice: int) -> tuple[str, int] | None:
+        # x0 nunca genera riesgos: ni se escribe ni depende de nadie. f0 sí es un registro.
+        return None if banco == BANCO_ENTERO and indice == REGISTRO_CERO else (banco, indice)
+
+    leidos = ((banco_rs1, rs1, lee_rs1), (banco_rs2, rs2, lee_rs2), (banco_rs3, rs3, lee_rs3))
+    fuentes = tuple(r for banco, indice, lee in leidos if lee and (r := registro(banco, indice)))
 
     return Instruccion(
         mnemonico=mnemonico,
         texto=texto,
-        clase=INSTRUCCIONES[mnemonico].clase,
+        clase=d.clase,
         pc=pc,
         tamano=tamano,
-        codificacion=palabra,
+        codificacion=real,
         rd=rd if escribe_rd else 0,
-        rs1=rs1 if lee_rs1 else 0,
+        # En csrrwi/csrrsi/csrrci el campo rs1 es el inmediato: se conserva en rs1.
+        rs1=rs1 if lee_rs1 or d.formato == CSR_I else 0,
         rs2=rs2 if lee_rs2 else 0,
-        imm=_inmediato(palabra, formato),
-        # x0 nunca genera riesgos: ni se escribe ni depende de nadie.
-        fuentes=tuple((BANCO_ENTERO, r) for r, lee in ((rs1, lee_rs1), (rs2, lee_rs2))
-                      if lee and r != REGISTRO_CERO),
-        destino=(BANCO_ENTERO, rd) if escribe_rd and rd != REGISTRO_CERO else None,
+        rs3=rs3 if lee_rs3 else 0,
+        imm=_inmediato(palabra, d.formato),
+        rm=campo(palabra, 14, 12) if d.con_rm else 0,
+        bancos=bancos,
+        fuentes=fuentes,
+        destino=registro(banco_rd, rd) if escribe_rd else None,
     )
 
 
 def _inmediato(palabra: int, formato: str) -> int:
-    if formato == R or formato == SISTEMA:
+    if formato in (R, R2, R4, AMO, SISTEMA):
         return 0
+    if formato in (CSR, CSR_I):
+        return campo(palabra, 31, 20)   # número de CSR, sin signo
     if formato == I_DESPLAZAMIENTO:
         return campo(palabra, 24, 20)
     if formato == S:

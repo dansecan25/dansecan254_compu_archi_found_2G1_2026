@@ -3,7 +3,7 @@
 El periodo de reloj sale de aquí, no de un número fijo de ciclos:
   * uniciclo:   la ruta más lenta de todas las clases de instrucción.
   * multiciclo: la fase más lenta de la ruta de datos base; las unidades
-                largas (mul/div) ocupan varios ciclos en EX.
+                largas (mul/div y FPU) ocupan varios ciclos en EX.
   * segmentado: la etapa más lenta + el registro de segmentación.
 
 Valores base: Patterson & Hennessy, "Computer Organization and Design,
@@ -17,6 +17,7 @@ MEMORIA_INSTRUCCIONES = "memoria_instrucciones"
 LECTURA_REGISTROS = "banco_registros_lectura"
 ALU = "alu"
 MUL_DIV = "mul_div"
+FPU = "fpu"
 MEMORIA_DATOS = "memoria_datos"
 ESCRITURA_REGISTROS = "banco_registros_escritura"
 
@@ -26,6 +27,8 @@ LATENCIAS_PS = {
     ALU: 200,
     # PROVISIONAL: igual a la ALU hasta tener la referencia del multiplicador/divisor (D7).
     MUL_DIV: 200,
+    # PROVISIONAL: igual a la ALU hasta tener la referencia de la FPU (D7).
+    FPU: 200,
     MEMORIA_DATOS: 200,
     ESCRITURA_REGISTROS: 100,
 }
@@ -46,8 +49,11 @@ ELEMENTO_EX_POR_CLASE = {
     "store": ALU,
     "branch": ALU,
     "jump": ALU,
+    "fpu": FPU,
+    "amo": ALU,      # la ALU calcula la dirección; la operación atómica ocurre en MEM
+    "csr": ALU,
 }
 
 # No fijan el reloj multiciclo: si tardan más que el periodo, ocupan varios
 # ciclos en EX, como en los procesadores multiciclo reales.
-UNIDADES_LARGAS = (MUL_DIV,)
+UNIDADES_LARGAS = (MUL_DIV, FPU)

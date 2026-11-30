@@ -174,6 +174,22 @@ los pasos menos uno), números de línea en el editor, aviso de código sin ensa
 diagramas que escalan con el dibujo y tabla de memoria incremental. Lo único pendiente de la parte
 de Daniel: correr código C.
 
+**Avance (29/11): código C completo.** Por pedido del grupo, Daniel hizo también Y3, Y4 y Y9:
+  * D1/D2: F, D, A y Zicsr en `constants/isa.py`; decodificador por máscara y patrón; modo de
+    redondeo opcional, sufijos `.aq/.rl`, CSR por nombre, pseudoinstrucciones de F/D/Zicsr,
+    alias de símbolos (`x = .L_MergedGlobals+8`, `.set`), `.comm` y bloques sin definir de la
+    vista filtrada.
+  * D4: extensión C completa (`isa/compresion.py`), con relajación de saltos y mnemónicos `c.*`.
+  * Y3/Y4: `isa/punto_flotante.py` (IEEE 754 exacto con Fraction: 5 modos, NaN-boxing, fflags,
+    fmadd con un redondeo), `isa/rv32fd.py`, `isa/rv32a.py`, `isa/zicsr.py`, `nucleo/csr.py`.
+  * Biblioteca de C mínima en ensamblador (`isa/biblioteca_c.s`): memcpy, memset, __divdi3...
+  * D9: `tests/test_godbolt.py`, 26 programas de GodBolt (-O0/-O2) comparados contra QEMU.
+  * Y9: `ejemplos/riesgos_{datos,carga_uso,control,flotantes}.s` con `tests/test_ejemplos_riesgos.py`.
+  * Los segmentados recibieron el cambio mínimo para lo nuevo: tercer operando (rs3), bancos x/f
+    en el adelantamiento (antes x5 y f5 se confundían y un double se recortaba a 32 bits) y las
+    atómicas tratadas como cargas en la unidad de riesgos.
+Pendiente: D7 (latencias con referencias; la FPU quedó provisional igual a la ALU) y, de Y8, la tabla ciclo × etapa. El diagrama del pipeline ya está (lo hizo Daniel): `interfaz/diagrama_segmentado.py`, con registros de segmentación, unidad de riesgos y de adelantamiento, y la instrucción de cada etapa.
+
 **Reasignación (26/11):** la ventana principal y las métricas (antes Y1 y Y2) pasan a
 Daniel como D10 y D11; Yherland se queda con los segmentados, su vista y F/D/A/Zicsr.
 Base de D10/D11 y D8 hecha: `interfaz/app.py`, `interfaz/sesion.py` (lógica sin tkinter,
@@ -197,13 +213,13 @@ probada), `interfaz/panel_procesador.py`, `interfaz/vista_estado.py`, `main.py`.
 
 | ID | Tarea | Archivos | Depende de |
 |---|---|---|---|
-| Y3 | Semántica RV32F + RV32D (NaN-boxing, `fcvt`, `fmadd`, comparaciones, `fclass`) | `isa/rv32f.py`, `isa/rv32d.py` | base |
-| Y4 | Semántica RV32A + Zicsr (`fflags`, `frm`, `fcsr`, `cycle`, `instret`) | `isa/rv32a.py`, `isa/zicsr.py` | base |
+| Y3 | ~~Semántica RV32F + RV32D~~ (hecho por Daniel, avance 29/11) | `isa/punto_flotante.py`, `isa/rv32fd.py` | base |
+| Y4 | ~~Semántica RV32A + Zicsr~~ (hecho por Daniel, avance 29/11) | `isa/rv32a.py`, `isa/zicsr.py` | base |
 | Y5 | Núcleo segmentado común: IF/ID/EX/MEM/WB, registros de segmentación, salto resuelto en EX, flush | `procesadores/segmentado.py` | base (+ D2/D3 para correr programas reales) |
 | Y6 | **Segmentado con stalls**: detección de RAW (enteros y flotantes) y de control → burbujas | `procesadores/segmentado_stalls.py` | Y5 |
 | Y7 | **Segmentado con unidad de riesgos y adelantamiento**: EX/MEM→EX, MEM/WB→EX, load-use = 1 stall | `procesadores/segmentado_adelantamiento.py` | Y5 |
 | Y8 | Diagrama del pipeline + tabla ciclo × etapa con la instrucción en cada etapa; resaltar eventos | `interfaz/vista_segmentado.py` | Y5 |
-| Y9 | Ejemplos de riesgos: uno que stalls resuelve y otro no lo hace (vs adelantamiento), y uno de riesgo de control | `ejemplos/riesgos_*.s` | Y6, Y7 |
+| Y9 | ~~Ejemplos de riesgos~~ (hecho por Daniel, avance 29/11) | `ejemplos/riesgos_*.s` | Y6, Y7 |
 
 ### Entregables compartidos
 

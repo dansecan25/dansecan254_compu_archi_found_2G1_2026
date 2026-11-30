@@ -21,6 +21,7 @@ de memoria) ya había descontado su ciclo y la máquina quedaba desfasada.
 """
 
 from constants.procesadores import (
+    CLASES_CON_DATO_DE_MEMORIA,
     EX,
     FASES_POR_CLASE,
     ID,
@@ -34,8 +35,8 @@ from constants.procesadores import (
     REGISTROS_INTERNOS,
     WB,
 )
-from simulador.isa import semantica
 from simulador.isa.instruccion import Instruccion
+from simulador.isa.semantica import objetivo_salto
 from simulador.nucleo.programa import Programa
 from simulador.nucleo.ruta_datos import unidades_de_fase_multiciclo
 from simulador.nucleo.temporizacion import ciclos_de_fase, periodo_multiciclo
@@ -59,6 +60,8 @@ class Multiciclo(Procesador):
         self.indice_fase = 0
         self.ciclos_restantes = 0             # de la fase actual
         self.internos = dict.fromkeys(REGISTROS_INTERNOS, 0)
+        # rs3 (solo fmadd y familia): la ruta de P&H no tiene registro C, no se dibuja.
+        self.operando_c = 0
 
     @property
     def fase(self) -> str:
@@ -110,14 +113,14 @@ class Multiciclo(Procesador):
         self.pc = ins.pc + ins.tamano
 
     def _fase_id(self, ins: Instruccion) -> None:
-        self.internos[REGISTRO_A], self.internos[REGISTRO_B] = self._operandos(ins)
+        self.internos[REGISTRO_A], self.internos[REGISTRO_B], self.operando_c = self._operandos(ins)
 
     def _fase_ex(self, ins: Instruccion) -> None:
         a, b = self.internos[REGISTRO_A], self.internos[REGISTRO_B]
-        resultado = semantica.calcular(ins, a, b)
+        resultado = self._calcular(ins, a, b, self.operando_c)
         self.internos[REGISTRO_SALIDA_ALU] = resultado
         if ins.clase == "jump" or (ins.clase == "branch" and resultado):
-            self.pc = semantica.objetivo_salto(ins, a)
+            self.pc = objetivo_salto(ins, a)
 
     def _fase_mem(self, ins: Instruccion) -> None:
         leido = self._acceder_memoria(ins, self.internos[REGISTRO_SALIDA_ALU], self.internos[REGISTRO_B])
@@ -125,7 +128,7 @@ class Multiciclo(Procesador):
             self.internos[REGISTRO_DATO_MEMORIA] = leido
 
     def _fase_wb(self, ins: Instruccion) -> None:
-        fuente = REGISTRO_DATO_MEMORIA if ins.clase == "load" else REGISTRO_SALIDA_ALU
+        fuente = REGISTRO_DATO_MEMORIA if ins.clase in CLASES_CON_DATO_DE_MEMORIA else REGISTRO_SALIDA_ALU
         self._escribir_destino(ins, self.internos[fuente])
 
     _EJECUTAR = {IF: _fase_if, ID: _fase_id, EX: _fase_ex, MEM: _fase_mem, WB: _fase_wb}

@@ -8,6 +8,23 @@ segmentado con stalls y segmentado con unidad de riesgos y adelantamiento)
 que ejecuta directamente el ensamblador que genera GodBolt con
 `RISC-V rv32gc clang (trunk)`.
 
+## Correr un programa en C
+
+1. En [GodBolt](https://godbolt.org/) elija `RISC-V rv32gc clang (trunk)` y pegue el programa C.
+2. Copie el ensamblador del panel derecho (sirven la vista filtrada, que es la de omisión, y la
+   completa) y péguelo en el editor del simulador, o guárdelo en un `.s` y use "Abrir .s".
+3. "Ensamblar y cargar". El programa empieza en `main` y termina cuando `main` hace `ret`.
+
+Soporta todo RV32GC: enteros (I, M), atómicas (A), punto flotante simple y doble (F, D, con
+los cinco modos de redondeo y `fflags`), CSR (`frm`, `fflags`, `cycle`, `instret`…) y la
+extensión C. Con "Comprimir (C)" marcado, el ensamblador usa instrucciones de 16 bits donde se
+pueda, como el binario real de clang; desmarcado, todo queda en 32 bits.
+
+No hay sistema operativo: las funciones de biblioteca que clang llama por su cuenta (`memcpy`,
+`memset`, `memmove`, `memcmp`, `strlen`, división de `long long`, `sqrt`, `exit`, `abort`) las
+agrega el simulador desde `simulador/isa/biblioteca_c.s`. `printf`, `puts` y `putchar` existen
+pero no imprimen: los resultados se ven en registros y memoria.
+
 ## Requisitos
 
 - Python 3.11 o superior
@@ -42,7 +59,7 @@ python3 -m unittest discover -s tests -t .
 ```
 proyecto_2/
 ├── docs/                   especificación, greencard, plan de trabajo
-├── ejemplos/               programas .c y su salida de GodBolt (vista filtrada y completa)
+├── ejemplos/               programas .c y su salida de GodBolt; riesgos_*.s para los segmentados
 ├── constants/              tablas y valores fijos: ISA, mapa de memoria, latencias, colores
 ├── utils/                  funciones puras compartidas (manejo de bits)
 ├── simulador/
@@ -50,7 +67,8 @@ proyecto_2/
 │   ├── isa/                preprocesador, ensamblador, (de)codificador, semántica por extensión
 │   └── procesadores/       base.py + los cuatro modelos
 ├── interfaz/               ventanas tkinter y diagramas
-└── tests/                  incluye tests/datos/ con codificaciones de referencia de clang
+└── tests/                  tests/datos/: codificaciones de clang y programas C de GodBolt
+                            con su resultado en QEMU (test_godbolt.py)
 ```
 
 ## Convenciones

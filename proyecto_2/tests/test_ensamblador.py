@@ -61,10 +61,13 @@ class PruebasErrores(unittest.TestCase):
         self.assertIn(fragmento, contexto.exception.mensaje)
 
     def test_simbolo_no_definido(self):
-        self.assertErrorEnLinea("nop\ncall printf\n", 2, "printf")
+        self.assertErrorEnLinea("nop\ncall funcion_inexistente\n", 2, "funcion_inexistente")
 
     def test_instruccion_no_soportada(self):
-        self.assertErrorEnLinea("nop\nnop\nfld fa4, 0(a0)\n", 3, "fld")
+        self.assertErrorEnLinea("nop\nnop\nvadd.vv v1, v2, v3\n", 3, "vadd.vv")   # vectorial: no es RV32GC
+
+    def test_codigo_c_sin_compilar_avisa_que_hay_que_compilarlo(self):
+        self.assertErrorEnLinea("int datos[2] = {1, 2};\nint main(void) { return 0; }\n", 1, "godbolt")
 
     def test_cantidad_de_operandos(self):
         self.assertErrorEnLinea("add a0, a1\n", 1, "3")

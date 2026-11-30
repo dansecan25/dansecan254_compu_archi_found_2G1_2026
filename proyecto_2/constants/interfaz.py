@@ -9,7 +9,6 @@ FONDO = "#1A1A1A"
 FONDO_PANEL = "#222222"      # marcos del diagrama, registros y memoria
 FONDO_BARRA = "#2A2A2A"      # barras de estado y de controles
 CAMPO = "#252525"            # editor y tablas
-ETAPA_VACIA = "#2A2A2A"
 
 # Bloques y cables del diagrama
 BLOQUE = "#2E2E2E"

@@ -1,8 +1,12 @@
 """Codificación binaria de instrucciones de 32 bits según los formatos de la greencard."""
 
 from constants.isa import (
+    AMO,
     B,
     BITS_DESPLAZAMIENTO,
+    BITS_UIMM_CSR,
+    CSR,
+    CSR_I,
     BITS_INMEDIATO,
     BITS_INMEDIATO_U,
     FENCE,
@@ -13,6 +17,8 @@ from constants.isa import (
     INSTRUCCIONES,
     J,
     R,
+    R2,
+    R4,
     S,
     SISTEMA,
     U,
@@ -20,13 +26,35 @@ from constants.isa import (
 from utils.bits import cabe_con_signo, campo, sin_signo
 
 
-def codificar(mnemonico: str, rd: int = 0, rs1: int = 0, rs2: int = 0, imm: int = 0) -> int:
-    """Devuelve los 32 bits de la instrucción. Lanza ValueError si un inmediato no cabe."""
-    d = INSTRUCCIONES[mnemonico]
-    base = d.opcode | (d.funct3 << 12)
+def codificar(mnemonico: str, rd: int = 0, rs1: int = 0, rs2: int = 0, imm: int = 0,
+              rs3: int = 0, rm: int | None = None, orden: int = 0) -> int:
+    """Devuelve los 32 bits de la instrucción. Lanza ValueError si un inmediato no cabe.
 
-    if d.formato == R:
+    rm: modo de redondeo (None = el de omisión); orden: bits aq/rl de las atómicas.
+    """
+    d = INSTRUCCIONES[mnemonico]
+    if rm is not None and not d.con_rm:
+        raise ValueError(f"{mnemonico} no lleva modo de redondeo")
+    funct3 = (d.rm_defecto if rm is None else rm) if d.con_rm else d.funct3
+    base = d.opcode | (funct3 << 12)
+
+    if d.formato in (R, R2):
+        if d.rs2_fijo is not None:
+            rs2 = d.rs2_fijo
         return base | (rd << 7) | (rs1 << 15) | (rs2 << 20) | (d.funct7 << 25)
+
+    if d.formato == R4:
+        return base | (rd << 7) | (rs1 << 15) | (rs2 << 20) | (d.funct7 << 25) | (rs3 << 27)
+
+    if d.formato == AMO:
+        if d.rs2_fijo is not None:
+            rs2 = d.rs2_fijo
+        return base | (rd << 7) | (rs1 << 15) | (rs2 << 20) | ((d.funct7 | orden) << 25)
+
+    if d.formato in (CSR, CSR_I):
+        if d.formato == CSR_I and not 0 <= rs1 < (1 << BITS_UIMM_CSR):
+            raise ValueError(f"{mnemonico}: inmediato {rs1} fuera de 0..31")
+        return base | (rd << 7) | (rs1 << 15) | (imm << 20)
 
     if d.formato in (I, I_CARGA, I_SALTO):
         _validar_rango(mnemonico, imm, BITS_INMEDIATO[d.formato])

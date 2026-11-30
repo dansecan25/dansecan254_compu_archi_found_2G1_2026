@@ -8,6 +8,8 @@ Acepta las dos vistas de GodBolt:
 
 Una etiqueta pertenece al segmento de lo primero que emite después: si le
 sigue una instrucción es de texto; si le sigue .word/.quad/... es de datos.
+Con -O1 o más clang junta las globales en un bloque y las nombra con alias
+('salida = .L_MergedGlobals+80'); el valor se calcula en la segunda pasada.
 Las secciones que no son de texto ni de datos (.debug_*, .note.*, etc.) se
 descartan completas.
 
@@ -19,9 +21,11 @@ import re
 from dataclasses import dataclass, field
 
 from constants.ensamblador import (
+    DIRECTIVAS_ALIAS,
     DIRECTIVAS_ALINEACION,
     DIRECTIVAS_CADENA,
     DIRECTIVAS_CADENA_SIN_NULO,
+    DIRECTIVAS_COMUN,
     DIRECTIVAS_RELLENO,
     DIRECTIVAS_SECCION,
     PREFIJO_TEXTO,
@@ -35,7 +39,10 @@ from simulador.isa.errores import ErrorEnsamblador
 from utils.bits import alinear, sin_signo
 
 _ETIQUETA = re.compile(r"\s*([A-Za-z_.$][\w.$]*):")
+_ASIGNACION = re.compile(r"([A-Za-z_.$][\w.$]*)\s*=\s*(.+)")
 SIMBOLO = re.compile(r"[A-Za-z_.$][\w.$]*")
+RELOCALIZACION = re.compile(r"%\w+")   # %hi, %lo, %pcrel_hi...: se quitan para ver el símbolo
+ALINEACION_COMUN = 4
 
 
 @dataclass
@@ -62,6 +69,7 @@ class ProgramaFuente:
     datos: bytearray = field(default_factory=bytearray)
     etiquetas_datos: dict[str, int] = field(default_factory=dict)   # -> desplazamiento en datos
     reubicaciones: list[Reubicacion] = field(default_factory=list)
+    alias: dict[str, tuple[str, int]] = field(default_factory=dict)   # nombre -> (expresión, línea)
 
 
 def preprocesar(fuente: str) -> ProgramaFuente:
@@ -79,6 +87,10 @@ def preprocesar(fuente: str) -> ProgramaFuente:
             continue
 
         if seccion == SECCION_IGNORADA:
+            continue
+
+        if (m := _ASIGNACION.fullmatch(linea)):
+            programa.alias[m.group(1)] = (m.group(2).strip(), numero)
             continue
 
         while (m := _ETIQUETA.match(linea)):
@@ -141,6 +153,17 @@ def _directiva(programa: ProgramaFuente, linea: str, pendientes: list[str], nume
     partes = linea.split(None, 1)
     nombre = partes[0]
     argumentos = separar_operandos(partes[1]) if len(partes) > 1 else []
+
+    if nombre in DIRECTIVAS_ALIAS and len(argumentos) == 2:
+        programa.alias[argumentos[0]] = (argumentos[1], numero)
+        return
+
+    if nombre in DIRECTIVAS_COMUN:
+        simbolo, tamano = argumentos[0], int(argumentos[1], 0)
+        _rellenar_hasta(programa.datos, int(argumentos[2], 0) if len(argumentos) > 2 else ALINEACION_COMUN)
+        programa.etiquetas_datos[simbolo] = len(programa.datos)
+        programa.datos.extend(bytes(tamano))
+        return
 
     if nombre in DIRECTIVAS_ALINEACION:
         # En texto no aplica: la segunda pasada decide el tamaño de cada instrucción.

@@ -58,7 +58,8 @@ class PruebasFSM(unittest.TestCase):
         self.assertEqual(aristas[("ID", "IF")], ("system",))
         self.assertEqual(aristas[("EX", "IF")], ("branch",))
         self.assertEqual(aristas[("MEM", "IF")], ("store",))
-        self.assertEqual(set(aristas[("WB", "IF")]), {"alu", "mul", "div", "load", "jump"})
+        self.assertEqual(set(aristas[("WB", "IF")]),
+                         {"alu", "mul", "div", "load", "jump", "fpu", "amo", "csr"})
 
 
 class PruebasTemporizacion(unittest.TestCase):

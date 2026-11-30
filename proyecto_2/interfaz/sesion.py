@@ -42,9 +42,12 @@ class Sesion:
         self._registrada = False
         self.pasos = 0   # llamadas a paso() desde que se cargó: "◀ Atrás" las repite menos una
 
-    def cargar(self, fuente: str, nombres: tuple[str, ...]) -> None:
-        """Ensambla y carga en cada procesador. Lanza ErrorEnsamblador si el código falla."""
-        self.programa = ensamblar(fuente)
+    def cargar(self, fuente: str, nombres: tuple[str, ...], comprimir: bool = False) -> None:
+        """Ensambla y carga en cada procesador. Lanza ErrorEnsamblador si el código falla.
+
+        comprimir: usar instrucciones de 16 bits (extensión C) donde se pueda.
+        """
+        self.programa = ensamblar(fuente, comprimir)
         self.procesadores = [self.catalogo[nombre]() for nombre in nombres]
         self.reiniciar()
 

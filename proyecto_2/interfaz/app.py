@@ -65,6 +65,10 @@ def aplicar_estilo(raiz: tk.Tk) -> None:
                      lightcolor=BLOQUE, darkcolor=BLOQUE, bordercolor=BORDE)
     estilo.map("Treeview.Heading", background=[("active", SELECCION)])
     estilo.map("Treeview", background=[("selected", SELECCION)])
+    estilo.configure("TCheckbutton", background=FONDO_BARRA, foreground=TEXTO, font=FUENTE_PEQUENA,
+                     indicatorbackground=CAMPO, indicatorforeground=TEXTO)
+    estilo.map("TCheckbutton", background=[("active", FONDO_BARRA)],
+               indicatorbackground=[("selected", SELECCION)])
     estilo.configure("TNotebook", background=FONDO)
     estilo.configure("TNotebook.Tab", background=BLOQUE, foreground=TEXTO, padding=(10, 3))
     estilo.map("TNotebook.Tab", background=[("selected", SELECCION)])
@@ -116,7 +120,11 @@ class App:
         barra = tk.Frame(self.raiz, bg=FONDO_BARRA, pady=5, padx=6)
         barra.grid(row=0, column=0, columnspan=3, sticky="ew")
         ttk.Button(barra, text="Abrir .s", command=self._abrir).pack(side="left")
-        ttk.Button(barra, text="Ensamblar y cargar", command=self._cargar).pack(side="left", padx=(4, 16))
+        ttk.Button(barra, text="Ensamblar y cargar", command=self._cargar).pack(side="left", padx=(4, 4))
+        # Extensión C: clang con rv32gc comprime lo que puede; se puede apagar para ver todo en 32 bits.
+        self.comprimir = tk.BooleanVar(value=True)
+        ttk.Checkbutton(barra, text="Comprimir (C)", variable=self.comprimir,
+                        command=self._cargar_si_hay_programa).pack(side="left", padx=(4, 16))
 
         self._botones = [
             ttk.Button(barra, text="◀ Atrás", command=self._retroceder),
@@ -222,6 +230,10 @@ class App:
             self._poner_codigo(Path(ruta).read_text())
             self._cargar()
 
+    def _cargar_si_hay_programa(self) -> None:
+        if self.sesion.cargada:
+            self._cargar()
+
     def _cambiar_procesador(self, panel: PanelProcesador) -> None:
         panel.cambiar_vista()
         self._cargar()
@@ -232,7 +244,7 @@ class App:
         self.mensaje.config(text="")
         nombres = tuple(panel.nombre.get() for panel in self.paneles)
         try:
-            self.sesion.cargar(self.editor.get("1.0", "end-1c"), nombres)
+            self.sesion.cargar(self.editor.get("1.0", "end-1c"), nombres, self.comprimir.get())
         except ErrorEnsamblador as error:
             self.sesion.procesadores = []
             self.editor.tag_add("error", f"{error.numero_linea}.0", f"{error.numero_linea}.end")

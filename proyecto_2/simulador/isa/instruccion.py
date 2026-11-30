@@ -7,6 +7,8 @@ y nunca vuelven a interpretar texto.
 
 from dataclasses import dataclass, field
 
+from constants.isa import ENTEROS
+
 # Clases de instrucción: definen qué unidad de hardware usa en EX y, por
 # tanto, su latencia (constants/latencias.py) y su ruta en el diagrama.
 CLASES = (
@@ -38,7 +40,9 @@ class Instruccion:
     rs1: int = 0
     rs2: int = 0
     rs3: int = 0              # solo fmadd/fmsub/fnmadd/fnmsub
-    imm: int = 0              # inmediato ya extendido en signo
+    imm: int = 0              # inmediato ya extendido en signo; en Zicsr, el número de CSR
+    rm: int = 0               # modo de redondeo (solo punto flotante)
+    bancos: str = ENTEROS     # banco de rd, rs1, rs2, rs3: 'x', 'f' o '-' si no lo usa
     # Para la unidad de riesgos: qué registros lee y cuál escribe, con su banco.
     fuentes: tuple[Registro, ...] = field(default_factory=tuple)
     destino: Registro | None = None

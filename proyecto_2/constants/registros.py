@@ -18,6 +18,7 @@ ALIAS_ENTEROS = {"fp": 8}   # fp es otro nombre de s0
 
 BANCO_ENTERO = "x"
 BANCO_FLOTANTE = "f"
+SIN_BANCO = "-"   # operando que la instrucción no usa (en Instruccion.bancos)
 
 REGISTRO_CERO = 0
 REGISTRO_RA = 1

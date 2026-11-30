@@ -1,10 +1,10 @@
+import struct
 import unittest
 from pathlib import Path
 
 from constants.memoria import DIRECCION_FIN
 from constants.procesadores import ETAPAS, MEMORIA_DATOS
 from simulador.isa.ensamblador import ensamblar
-from simulador.isa.errores import ErrorEnsamblador
 from simulador.nucleo.temporizacion import periodo_uniciclo
 from simulador.procesadores.uniciclo import Uniciclo
 from utils.bits import con_signo
@@ -45,10 +45,17 @@ class PruebasProgramasGodbolt(unittest.TestCase):
     def test_O1(self):
         self.verificar("ordenar_enteros_godbolt_O1.s")
 
-    def test_programa_con_flotantes_reporta_lo_que_falta(self):
-        with self.assertRaises(ErrorEnsamblador) as contexto:
-            ensamblar((EJEMPLOS / "ordenar_promedio_godbolt_filtrado.s").read_text())
-        self.assertIn("fcvt.d.w", contexto.exception.mensaje)
+    def test_programa_con_flotantes(self):
+        """ordenar_promedio.c: promedio = 39 / 8 * 1.5 en double; main devuelve 39*3/2 % 7 = 2."""
+        for archivo in ("ordenar_promedio_godbolt_filtrado.s", "ordenar_promedio_godbolt_completo.s"):
+            with self.subTest(archivo=archivo):
+                programa = ensamblar((EJEMPLOS / archivo).read_text())
+                cpu = Uniciclo()
+                cpu.cargar(programa)
+                cpu.ejecutar_hasta()
+                self.assertEqual(registro(cpu, 10), 2)
+                promedio = cpu.memoria.leer(programa.simbolos["promedio"], 8)
+                self.assertEqual(struct.unpack("<d", promedio.to_bytes(8, "little"))[0], 7.3125)
 
 
 class PruebasErroresDelProyectoAnterior(unittest.TestCase):

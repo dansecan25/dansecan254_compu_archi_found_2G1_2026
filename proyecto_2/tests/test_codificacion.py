@@ -89,9 +89,14 @@ class PruebasDecodificador(unittest.TestCase):
         with self.assertRaises(ValueError):
             decodificar(0xFFFFFFFF, 0, "")
 
-    def test_comprimida_pendiente(self):
-        with self.assertRaises(NotImplementedError):
-            decodificar(0x0001, 0, "c.nop")
+    def test_comprimida_se_expande(self):
+        ins = decodificar(0x0505, 0x10, "c.addi a0, 1")   # c.addi a0, 1
+        self.assertEqual((ins.mnemonico, ins.rd, ins.rs1, ins.imm), ("addi", 10, 10, 1))
+        self.assertEqual((ins.tamano, ins.codificacion), (2, 0x0505))   # IR guarda los 16 bits reales
+
+    def test_comprimida_ilegal(self):
+        with self.assertRaises(ValueError):
+            decodificar(0x0000, 0, "")   # todo en cero está reservado como ilegal
 
 
 if __name__ == "__main__":

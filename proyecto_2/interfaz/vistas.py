@@ -11,16 +11,14 @@ juntos) y cada vista dibuja la Instantanea del ciclo. Además:
     resaltaban según una tabla fija que no coincidía con el procesador (A y B
     en EX, MDR en WB); ahora se resalta el que la fase acaba de escribir.
 
-Los segmentados (Y8) agregan su vista a VISTAS; mientras, usan VistaEtapas.
+Los segmentados usan VistaSegmentado (diagrama_segmentado.py).
 """
 
 import tkinter as tk
+from functools import partial
 
 from constants.interfaz import (
-    BLOQUE_ACTIVO,
-    ETAPA_VACIA,
     FONDO_PANEL,
-    FUENTE_CODIGO,
     FUENTE_MARCO,
     FUENTE_PEQUENA,
     NARANJA,
@@ -28,7 +26,6 @@ from constants.interfaz import (
     TEXTO_SECUNDARIO,
 )
 from constants.procesadores import (
-    ETAPAS,
     REGISTRO_A,
     REGISTRO_B,
     REGISTRO_DATO_MEMORIA,
@@ -37,9 +34,14 @@ from constants.procesadores import (
 )
 from interfaz.diagrama_fsm import DiagramaFSM
 from interfaz.diagrama_ruta_datos import DiagramaRutaDatos
+from interfaz.diagrama_segmentado import DiagramaSegmentado
+from simulador.isa.punto_flotante import texto_flotante
 from simulador.procesadores.base import Instantanea
 from simulador.procesadores.multiciclo import Multiciclo
+from simulador.procesadores.segmentado_adelantamiento import SegmentadoAdelantamiento
+from simulador.procesadores.segmentado_stalls import SegmentadoStalls
 from simulador.procesadores.uniciclo import Uniciclo
+from utils.bits import MASCARA_32
 
 NOMBRES_INTERNOS = {
     REGISTRO_INSTRUCCION: "IR",
@@ -109,42 +111,36 @@ class VistaMulticiclo(tk.Frame):
         valores = instantanea.registros_internos if instantanea else {}
         for unidad, etiqueta in self.internos.items():
             valor = valores.get(unidad)
-            etiqueta.config(text="-" if valor is None else f"0x{valor:08x}",
-                            fg=NARANJA if unidad in activas else TEXTO)
+            etiqueta.config(text=_texto_temporal(valor), fg=NARANJA if unidad in activas else TEXTO)
 
 
-class VistaEtapas(tk.Frame):
-    """Provisional para los segmentados: la instrucción en cada etapa y los bloques activos."""
+def _texto_temporal(valor: int | None) -> str:
+    """Un temporal guarda 32 bits, salvo que venga de la FPU o del banco f (64 bits)."""
+    if valor is None:
+        return "-"
+    return f"0x{valor:08x}" if valor <= MASCARA_32 else texto_flotante(valor)
 
-    def __init__(self, padre: tk.Misc):
+
+class VistaSegmentado(tk.Frame):
+    def __init__(self, padre: tk.Misc, con_adelantamiento: bool):
         super().__init__(padre, bg=FONDO_PANEL)
-        caja = marco(self, "Ubicación de cada instrucción en el pipeline")
+        titulo = "con unidad de adelantamiento" if con_adelantamiento else "con stalls"
+        caja = marco(self, f"Pipeline de 5 etapas {titulo}  (módulos activos resaltados)")
         caja.pack(fill="x")
-        fila = tk.Frame(caja, bg=FONDO_PANEL)
-        fila.pack(fill="x", padx=4, pady=4)
-        self.etapas: dict[str, tk.Label] = {}
-        for i, etapa in enumerate(ETAPAS):
-            fila.columnconfigure(i, weight=1, uniform="etapa")
-            tk.Label(fila, text=etapa, bg=FONDO_PANEL, fg=TEXTO_SECUNDARIO,
-                     font=FUENTE_PEQUENA).grid(row=0, column=i)
-            self.etapas[etapa] = tk.Label(fila, bg=ETAPA_VACIA, fg=TEXTO, font=FUENTE_CODIGO,
-                                          height=2, wraplength=110)
-            self.etapas[etapa].grid(row=1, column=i, sticky="ew", padx=1)
-        self.unidades = tk.Label(caja, bg=FONDO_PANEL, fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA,
-                                 justify="left", wraplength=520, anchor="w")
-        self.unidades.pack(fill="x", padx=4, pady=(0, 4))
+        self.diagrama = DiagramaSegmentado(caja, con_adelantamiento)
+        self.diagrama.pack(fill="x", padx=4, pady=4)
 
     def mostrar(self, instantanea: Instantanea | None) -> None:
-        etapas = instantanea.etapas if instantanea else {}
-        for etapa, etiqueta in self.etapas.items():
-            texto = etapas.get(etapa)
-            etiqueta.config(text=texto or "", bg=BLOQUE_ACTIVO if texto else ETAPA_VACIA)
-        unidades = ", ".join(sorted(instantanea.unidades_activas)) if instantanea else ""
-        self.unidades.config(text=f"Bloques activos: {unidades}" if unidades else "")
+        self.diagrama.mostrar(instantanea)
 
 
-VISTAS = {Uniciclo.nombre: VistaUniciclo, Multiciclo.nombre: VistaMulticiclo}
+VISTAS = {
+    Uniciclo.nombre: VistaUniciclo,
+    Multiciclo.nombre: VistaMulticiclo,
+    SegmentadoStalls.nombre: partial(VistaSegmentado, con_adelantamiento=False),
+    SegmentadoAdelantamiento.nombre: partial(VistaSegmentado, con_adelantamiento=True),
+}
 
 
-def crear_vista(padre: tk.Misc, procesador: str) -> VistaUniciclo | VistaMulticiclo | VistaEtapas:
-    return VISTAS.get(procesador, VistaEtapas)(padre)
+def crear_vista(padre: tk.Misc, procesador: str) -> VistaUniciclo | VistaMulticiclo | VistaSegmentado:
+    return VISTAS[procesador](padre)

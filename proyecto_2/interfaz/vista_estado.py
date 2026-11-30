@@ -18,6 +18,7 @@ from tkinter import ttk
 
 from constants.interfaz import FONDO_PANEL, FUENTE_PEQUENA, TEXTO, TEXTO_SECUNDARIO, VERDE
 from constants.registros import BANCO_ENTERO, BANCO_FLOTANTE, NOMBRES_ABI_ENTEROS, NOMBRES_ABI_FLOTANTES
+from simulador.isa.punto_flotante import texto_flotante
 from simulador.nucleo.memoria import Memoria
 from utils.bits import alinear, con_signo
 
@@ -88,8 +89,7 @@ def rejilla_enteros(padre: tk.Misc) -> RejillaRegistros:
 
 
 def rejilla_flotantes(padre: tk.Misc) -> RejillaRegistros:
-    # Patrón de bits de 64; la interpretación como float/double llega con F/D (Y3).
-    return RejillaRegistros(padre, BANCO_FLOTANTE, NOMBRES_ABI_FLOTANTES, lambda v: f"0x{v:016x}")
+    return RejillaRegistros(padre, BANCO_FLOTANTE, NOMBRES_ABI_FLOTANTES, texto_flotante)
 
 
 class TablaMemoria(_TablaIncremental):
