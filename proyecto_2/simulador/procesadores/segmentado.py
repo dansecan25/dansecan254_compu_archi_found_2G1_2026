@@ -5,8 +5,10 @@ from dataclasses import dataclass
 
 from constants import latencias
 from constants import procesadores as hardware
+from constants.isa import TAMANO_INSTRUCCION, TAMANO_INSTRUCCION_COMPRIMIDA
 from constants.memoria import DIRECCION_FIN
-from simulador.isa import semantica
+from simulador.isa import compresion, semantica
+from simulador.isa.decodificador import decodificar
 from simulador.isa.instruccion import Instruccion
 from simulador.nucleo.programa import Programa
 from simulador.procesadores.base import Instantanea, Procesador
@@ -25,6 +27,7 @@ class Segmentado(Procesador):
     def __init__(self):
         super().__init__()
         self.etapas: dict[str, RegistroSegmentacion | None] = dict.fromkeys(hardware.ETAPAS)
+        self._texto_sincronizado: bytes | None = None
         self.periodo_ps = max(latencias.LATENCIAS_PS[elemento] for elemento in (
             latencias.MEMORIA_INSTRUCCIONES, latencias.LECTURA_REGISTROS,
             latencias.ALU, latencias.MUL_DIV, latencias.MEMORIA_DATOS,
@@ -34,6 +37,7 @@ class Segmentado(Procesador):
     def cargar(self, programa: Programa) -> None:
         super().cargar(programa)
         self.etapas = dict.fromkeys(hardware.ETAPAS)
+        self._texto_sincronizado = None
         self.terminado = self._es_fin(self.pc)
 
     def _ciclo(self) -> Instantanea:
@@ -69,6 +73,10 @@ class Segmentado(Procesador):
                 eventos.append("salto_tomado" if destino_salto is not None else "salto_no_tomado")
             elif ins.mnemonico in hardware.MNEMONICOS_FIN:
                 destino_salto = DIRECCION_FIN
+            elif ins.mnemonico == "fence.i":
+                # MEM ya aplicó las escrituras anteriores. IF e ID pueden tener texto viejo.
+                self._texto_sincronizado = bytes(self.memoria.datos[:self.programa.fin_texto])
+                destino_salto = ins.pc + ins.tamano
 
         siguiente_id = busqueda
         siguiente_ex = None
@@ -115,12 +123,36 @@ class Segmentado(Procesador):
     def _buscar(self) -> RegistroSegmentacion | None:
         if self._es_fin(self.pc):
             return None
-        if self.pc not in self.programa.instrucciones and any(
-            self.etapas[nombre] is not None for nombre in ("ID", "EX", "MEM", "WB")
-        ):
-            # Una instrucción anterior aún puede redirigir esta búsqueda.
-            return None
-        return RegistroSegmentacion(self._instruccion_en(self.pc))
+        try:
+            return RegistroSegmentacion(self._instruccion_en(self.pc))
+        except RuntimeError:
+            # Una instrucción anterior aún puede redirigir la búsqueda especulativa.
+            if any(self.etapas.values()):
+                return None
+            raise
+
+    def _instruccion_en(self, pc: int) -> Instruccion:
+        texto = self._texto_sincronizado
+        if texto is None:
+            return super()._instruccion_en(pc)
+
+        breve = TAMANO_INSTRUCCION_COMPRIMIDA
+        if pc % breve or not 0 <= pc <= len(texto) - breve:
+            raise RuntimeError(f"El PC 0x{pc:08x} no apunta a una instrucción del programa")
+        palabra = int.from_bytes(texto[pc:pc + breve], "little")
+        tamano = breve if compresion.es_comprimida(palabra) else TAMANO_INSTRUCCION
+        if pc + tamano > len(texto):
+            raise RuntimeError(f"Instrucción truncada en PC 0x{pc:08x}")
+        if tamano != breve:
+            palabra = int.from_bytes(texto[pc:pc + tamano], "little")
+
+        original = self.programa.instrucciones.get(pc)
+        if original is not None and original.tamano == tamano and original.codificacion == palabra:
+            return original
+        try:
+            return decodificar(palabra, pc, f"0x{palabra:0{2 * tamano}x}")
+        except ValueError as error:
+            raise RuntimeError(f"PC 0x{pc:08x}: {error}") from None
 
     def _unidades_activas(self, eventos: list[str]) -> frozenset[str]:
         unidades = set()

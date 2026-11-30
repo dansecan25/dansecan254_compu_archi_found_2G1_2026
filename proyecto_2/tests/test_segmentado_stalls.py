@@ -3,6 +3,7 @@ from pathlib import Path
 
 from constants.procesadores import ETAPAS, MEMORIA_DATOS
 from simulador.isa.ensamblador import ensamblar
+from simulador.procesadores.segmentado_adelantamiento import SegmentadoAdelantamiento
 from simulador.procesadores.segmentado_stalls import SegmentadoStalls
 from simulador.procesadores.uniciclo import Uniciclo
 
@@ -86,3 +87,28 @@ class PruebasSegmentadoStalls(unittest.TestCase):
                 self.assertEqual(self.cpu.metricas.instrucciones, referencia.metricas.instrucciones)
                 self.assertGreater(self.cpu.metricas.stalls, 0)
                 self.assertGreater(self.cpu.metricas.flushes, 0)
+
+
+class PruebasSincronizacionSegmentados(unittest.TestCase):
+    def test_fence_i_vuelve_a_buscar_el_texto_modificado(self):
+        for reemplazo, esperado in (("addi a0, zero, 9", 9), ("c.li a0, 9\nc.addi a0, 1", 10)):
+            imagen = ensamblar(reemplazo, comprimir=False).imagen_texto
+            self.assertEqual(len(imagen), 4)
+            binario = int.from_bytes(imagen, "little")
+            programa = ensamblar(f"""
+                la t0, cambiar
+                li t1, {binario}
+                sw t1, 0(t0)
+                fence.i
+            cambiar:
+                addi a0, zero, 1
+            """, comprimir=False)
+            for modelo in (SegmentadoStalls, SegmentadoAdelantamiento):
+                with self.subTest(modelo=modelo.nombre, reemplazo=reemplazo):
+                    cpu = modelo()
+                    cpu.cargar(programa)
+                    sincronizacion = cpu.ejecutar_hasta(lambda ciclo: "flush" in ciclo.eventos)
+                    self.assertEqual(sincronizacion.etapas["EX"], "fence.i")
+                    self.assertEqual(sincronizacion.pc, programa.simbolos["cambiar"])
+                    cpu.ejecutar_hasta()
+                    self.assertEqual(cpu.regs.leer(10), esperado)
