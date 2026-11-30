@@ -34,6 +34,7 @@ from constants.procesadores import (
 )
 from interfaz.diagrama_fsm import DiagramaFSM
 from interfaz.diagrama_ruta_datos import DiagramaRutaDatos
+from interfaz.componentes_graficos import LienzoEscalable
 from interfaz.diagrama_segmentado import DiagramaSegmentado
 from simulador.isa.punto_flotante import texto_flotante
 from simulador.procesadores.base import Instantanea
@@ -62,13 +63,30 @@ def nota(padre: tk.Misc, lineas: tuple[str, ...]) -> tk.Label:
                     fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA, justify="left")
 
 
-class VistaUniciclo(tk.Frame):
+class Vista(tk.Frame):
+    """Base de las vistas: sus diagramas (lienzos) se achican si no cabe lo de abajo."""
+
     def __init__(self, padre: tk.Misc):
         super().__init__(padre, bg=FONDO_PANEL)
+        self.lienzos: list[LienzoEscalable] = []
+
+    def limitar_alto(self, alto: int) -> None:
+        """Reparte entre los lienzos el alto que dejan libre los títulos y notas de la vista."""
+        self.update_idletasks()   # que los tamaños pedidos estén al día antes de medir
+        fijo = self.winfo_reqheight() - sum(lienzo.winfo_reqheight() for lienzo in self.lienzos)
+        total = sum(lienzo.ALTO for lienzo in self.lienzos)
+        for lienzo in self.lienzos:
+            lienzo.limitar_alto((alto - fijo) * lienzo.ALTO / total)
+
+
+class VistaUniciclo(Vista):
+    def __init__(self, padre: tk.Misc):
+        super().__init__(padre)
         caja = marco(self, "Diagrama del procesador uniciclo  (módulos activos resaltados)")
         caja.pack(fill="x")
         self.diagrama = DiagramaRutaDatos(caja)
         self.diagrama.pack(fill="x", padx=4, pady=4)
+        self.lienzos = [self.diagrama]
         nota(caja, ("Cada instrucción se completa en un solo ciclo",
                     "Los módulos activos cambian según la instrucción")).pack(anchor="w", pady=(0, 4))
 
@@ -76,9 +94,9 @@ class VistaUniciclo(tk.Frame):
         self.diagrama.mostrar(instantanea.unidades_activas if instantanea else frozenset())
 
 
-class VistaMulticiclo(tk.Frame):
+class VistaMulticiclo(Vista):
     def __init__(self, padre: tk.Misc):
-        super().__init__(padre, bg=FONDO_PANEL)
+        super().__init__(padre)
         caja = marco(self, "Procesador multiciclo  (estado activo)")
         caja.pack(fill="x")
         self.diagrama = DiagramaRutaDatos(caja, con_registros_internos=True)
@@ -90,6 +108,7 @@ class VistaMulticiclo(tk.Frame):
         caja_fsm.pack(side="left", fill="both", expand=True, padx=(0, 4))
         self.fsm = DiagramaFSM(caja_fsm)
         self.fsm.pack(fill="x", padx=4, pady=4)
+        self.lienzos = [self.diagrama, self.fsm]
 
         caja_internos = marco(abajo, "Temporales")
         caja_internos.pack(side="left", fill="y")
@@ -121,14 +140,15 @@ def _texto_temporal(valor: int | None) -> str:
     return f"0x{valor:08x}" if valor <= MASCARA_32 else texto_flotante(valor)
 
 
-class VistaSegmentado(tk.Frame):
+class VistaSegmentado(Vista):
     def __init__(self, padre: tk.Misc, con_adelantamiento: bool):
-        super().__init__(padre, bg=FONDO_PANEL)
-        titulo = "con unidad de adelantamiento" if con_adelantamiento else "con stalls"
+        super().__init__(padre)
+        titulo = "con unidad de forwarding" if con_adelantamiento else "con stalls"
         caja = marco(self, f"Pipeline de 5 etapas {titulo}  (módulos activos resaltados)")
         caja.pack(fill="x")
         self.diagrama = DiagramaSegmentado(caja, con_adelantamiento)
         self.diagrama.pack(fill="x", padx=4, pady=4)
+        self.lienzos = [self.diagrama]
 
     def mostrar(self, instantanea: Instantanea | None) -> None:
         self.diagrama.mostrar(instantanea)
@@ -142,5 +162,5 @@ VISTAS = {
 }
 
 
-def crear_vista(padre: tk.Misc, procesador: str) -> VistaUniciclo | VistaMulticiclo | VistaSegmentado:
+def crear_vista(padre: tk.Misc, procesador: str) -> Vista:
     return VISTAS[procesador](padre)

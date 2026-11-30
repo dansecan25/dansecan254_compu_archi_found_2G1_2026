@@ -66,6 +66,7 @@ class Segmentado(Procesador):
                 eventos.append("riesgo_control")
                 if ins.clase == "jump" or ejecucion.resultado:
                     destino_salto = semantica.objetivo_salto(ins, a)
+                eventos.append("salto_tomado" if destino_salto is not None else "salto_no_tomado")
             elif ins.mnemonico in hardware.MNEMONICOS_FIN:
                 destino_salto = DIRECCION_FIN
 

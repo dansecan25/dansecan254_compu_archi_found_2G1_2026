@@ -8,6 +8,8 @@ ETAPAS = (IF, ID, EX, MEM, WB)
 EVENTOS = (
     "riesgo_datos",
     "riesgo_control",
+    "salto_tomado",
+    "salto_no_tomado",
     "stall",
     "flush",
     "adelantamiento",

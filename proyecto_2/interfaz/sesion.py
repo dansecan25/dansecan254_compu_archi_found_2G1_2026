@@ -31,14 +31,21 @@ class Resumen:
         return cls(cpu.nombre, m.ciclos, m.instrucciones, m.cpi, m.tiempo_ps)
 
 
+@dataclass(frozen=True)
+class Ejecucion:
+    """Una entrada del historial: el código que se corrió y un Resumen por procesador."""
+    fuente: str
+    resumenes: tuple[Resumen, ...]
+
+
 class Sesion:
     def __init__(self, catalogo: dict[str, type[Procesador]] = PROCESADORES):
         self.catalogo = catalogo
         self.programa: Programa | None = None
+        self.fuente = ""   # el código ensamblado que corre ahora
         self.procesadores: list[Procesador] = []
         self.instantaneas: list[Instantanea | None] = []
-        # Cada entrada: un Resumen por procesador de la misma ejecución.
-        self.historial: deque[tuple[Resumen, ...]] = deque(maxlen=HISTORIAL_EJECUCIONES)
+        self.historial: deque[Ejecucion] = deque(maxlen=HISTORIAL_EJECUCIONES)
         self._registrada = False
         self.pasos = 0   # llamadas a paso() desde que se cargó: "◀ Atrás" las repite menos una
 
@@ -48,6 +55,7 @@ class Sesion:
         comprimir: usar instrucciones de 16 bits (extensión C) donde se pueda.
         """
         self.programa = ensamblar(fuente, comprimir)
+        self.fuente = fuente
         self.procesadores = [self.catalogo[nombre]() for nombre in nombres]
         self.reiniciar()
 
@@ -120,5 +128,6 @@ class Sesion:
 
     def _registrar_si_termino(self) -> None:
         if self.terminada and not self._registrada:
-            self.historial.appendleft(tuple(Resumen.de(cpu) for cpu in self.procesadores))
+            resumenes = tuple(Resumen.de(cpu) for cpu in self.procesadores)
+            self.historial.appendleft(Ejecucion(self.fuente, resumenes))
             self._registrada = True

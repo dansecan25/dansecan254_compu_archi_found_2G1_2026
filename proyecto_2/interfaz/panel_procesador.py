@@ -16,6 +16,8 @@ from constants.interfaz import (
     FUENTE_PEQUENA,
     FUENTE_TITULO,
     FUENTE_VALOR,
+    MARGENES_PANEL,
+    NOMBRES_EVENTO,
     PS_POR_NS,
     RESALTADO,
     TEXTO_SECUNDARIO,
@@ -25,7 +27,7 @@ from interfaz.vistas import crear_vista
 from simulador.procesadores.base import Instantanea, Procesador
 
 ESTADO = (("Ciclo", 6), ("PC", 10), ("Tiempo", 11), ("Instrucción", 20))
-METRICAS = ("Ciclos", "Instrucciones", "CPI", "Tiempo total", "Stalls", "Flushes", "Adelantamientos")
+METRICAS = ("Ciclos", "Instrucciones", "CPI", "Tiempo total", "Stalls", "Flushes", "Forwardings")
 COLUMNAS_METRICAS = 4
 
 
@@ -67,6 +69,8 @@ class PanelProcesador(tk.Frame):
         self._metricas = self._crear_metricas(4)
         self._crear_pestanas(5)
         self.rowconfigure(5, weight=1)
+        # El diagrama se achica para que métricas y registros siempre quepan completos.
+        self.bind("<Configure>", lambda _evento: self._limitar_vista())
 
     @staticmethod
     def _dato(barra: tk.Frame, titulo: str, ancho: int) -> tk.Label:
@@ -92,8 +96,15 @@ class PanelProcesador(tk.Frame):
             valores[titulo].grid(row=f, column=2 * c + 1, sticky="w", padx=(2, 8))
         return valores
 
+    def _limitar_vista(self) -> None:
+        ocupado = sum(hijo.winfo_reqheight() for hijo in self.grid_slaves()
+                      if hijo not in (self.lugar_vista, self.pestanas))
+        libre = (self.winfo_height() - ocupado - self.pestanas.winfo_reqheight()
+                 - MARGENES_PANEL)
+        self.vista.limitar_alto(libre)
+
     def _crear_pestanas(self, fila: int) -> None:
-        pestanas = ttk.Notebook(self)
+        self.pestanas = pestanas = ttk.Notebook(self)
         pestanas.grid(row=fila, column=0, sticky="nsew")
         self.enteros = rejilla_enteros(pestanas)
         self.flotantes = rejilla_flotantes(pestanas)
@@ -114,6 +125,7 @@ class PanelProcesador(tk.Frame):
         self.vista.destroy()
         self.vista = crear_vista(self.lugar_vista, self.nombre.get())
         self.vista.pack(fill="x")
+        self.after_idle(self._limitar_vista)
 
     def mostrar(self, cpu: Procesador, instantanea: Instantanea | None) -> None:
         """Instantanea None = recién cargado, antes del primer ciclo."""
@@ -126,7 +138,8 @@ class PanelProcesador(tk.Frame):
         self._estado["Instrucción"].config(
             text="(fin del programa)" if cpu.terminado else texto or "(sin ejecutar)")
         self.vista.mostrar(instantanea)
-        self.eventos.config(text=" · ".join(instantanea.eventos) if instantanea else "")
+        eventos = instantanea.eventos if instantanea else ()
+        self.eventos.config(text=" · ".join(NOMBRES_EVENTO[evento] for evento in eventos))
 
         valores = (m.ciclos, m.instrucciones, f"{m.cpi:.2f}", _ns(m.tiempo_ps),
                    m.stalls, m.flushes, m.adelantamientos)

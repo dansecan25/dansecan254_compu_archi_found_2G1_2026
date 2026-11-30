@@ -26,6 +26,7 @@ Punto = tuple[int, int]
 FORMA_FLECHA = (5, 7, 3)
 ANCHO_MINIMO = 1
 TAMANO_LETRA_MINIMO = 6
+ESCALA_MINIMA = 0.3       # aunque falte alto, el diagrama no se achica más que esto
 
 
 class Cable:
@@ -195,13 +196,31 @@ def ruta_ortogonal(inicio: Punto, fin: Punto, horizontal_primero: bool = True) -
     return [inicio, esquina, fin]
 
 
+def repintar(widget: tk.Misc) -> None:
+    """Pide a cada widget que se redibuje.
+
+    Cuando un diagrama cambia de alto, tkinter mueve los widgets de abajo
+    (métricas, registros) pero en X11 no siempre los vuelve a pintar: quedaban
+    rectángulos negros. Reconfigurar el fondo con el mismo color los repinta.
+    """
+    for hijo in widget.winfo_children():
+        try:
+            hijo.configure(bg=hijo.cget("bg"))
+        except tk.TclError:
+            pass   # los ttk no tienen bg; sus hijos sí
+        repintar(hijo)
+
+
 class LienzoEscalable(tk.Canvas):
-    """Canvas dibujado en coordenadas fijas (ANCHO x ALTO) que se escala al ancho disponible.
+    """Canvas dibujado en coordenadas fijas (ANCHO x ALTO) que se escala al espacio disponible.
 
     Canvas.scale() mueve coordenadas pero no cambia el tamaño de letra ni el
     ancho de ajuste de los textos, que entonces se salían de sus bloques al
     achicarse la ventana. Aquí cada texto recuerda su letra base y se escala
     con el resto del dibujo.
+
+    La escala la pone el ancho, salvo que limitar_alto() pida menos: entonces
+    el dibujo queda centrado y deja lugar a lo que va debajo.
     """
     ANCHO = 100
     ALTO = 100
@@ -211,6 +230,9 @@ class LienzoEscalable(tk.Canvas):
         super().__init__(padre, width=ANCHO_MINIMO, height=self.ALTO, bg=FONDO_PANEL,
                          highlightthickness=0, **opciones)
         self._escala = 1.0
+        self._desplazamiento = 0.0        # x del dibujo centrado
+        self._ancho_disponible = 0
+        self._alto_maximo: float | None = None
         self._textos: dict[int, dict] = {}   # id -> opciones base (font, width) sin escalar
         self.bind("<Configure>", self._ajustar)
 
@@ -239,12 +261,43 @@ class LienzoEscalable(tk.Canvas):
 
     itemconfig = itemconfigure
 
+    def limitar_alto(self, alto: float | None) -> None:
+        self._alto_maximo = alto
+        self._redibujar()
+
     def _ajustar(self, evento: tk.Event) -> None:
-        escala = evento.width / self.ANCHO
-        if abs(escala - self._escala) < 1e-3:
+        self._ancho_disponible = evento.width
+        self._redibujar()
+
+    def _redibujar(self) -> None:
+        if self._ancho_disponible <= ANCHO_MINIMO:
             return
+        escala = self._ancho_disponible / self.ANCHO
+        if self._alto_maximo is not None:
+            escala = max(ESCALA_MINIMA, min(escala, self._alto_maximo / self.ALTO))
+        desplazamiento = (self._ancho_disponible - self.ANCHO * escala) / 2
+        if abs(escala - self._escala) < 1e-3 and abs(desplazamiento - self._desplazamiento) < 1:
+            return
+        self.move("all", -self._desplazamiento, 0)
         self.scale("all", 0, 0, escala / self._escala, escala / self._escala)
-        self._escala = escala
+        self.move("all", desplazamiento, 0)
+        self._escala, self._desplazamiento = escala, desplazamiento
         for identificador, base in self._textos.items():
             super().itemconfigure(identificador, **self._escalar(base))
-        self.configure(height=int(self.ALTO * escala))
+        alto = int(self.ALTO * escala)
+        if alto != self.winfo_reqheight():
+            self.configure(height=alto)
+            _repintar_ventana_luego(self.winfo_toplevel())
+
+
+def _repintar_ventana_luego(ventana: tk.Misc) -> None:
+    """Un solo repintado aunque varios lienzos cambien de alto a la vez."""
+    if getattr(ventana, "_repintado_pendiente", False):
+        return
+    ventana._repintado_pendiente = True
+
+    def repintar_ahora():
+        ventana._repintado_pendiente = False
+        repintar(ventana)
+
+    ventana.after_idle(repintar_ahora)

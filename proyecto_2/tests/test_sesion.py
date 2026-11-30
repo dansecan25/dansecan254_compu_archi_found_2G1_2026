@@ -44,7 +44,7 @@ class PruebasSesion(unittest.TestCase):
         self.assertEqual((stalls.regs.leer(6), adelantamiento.regs.leer(6)), (14, 14))
         self.assertEqual((stalls.metricas.stalls, adelantamiento.metricas.stalls), (2, 0))
         self.assertEqual((stalls.metricas.adelantamientos, adelantamiento.metricas.adelantamientos), (0, 2))
-        self.assertEqual(len(sesion.historial[0]), 2)
+        self.assertEqual(len(sesion.historial[0].resumenes), 2)
 
     def test_ejecutar_todo_con_dos_procesadores(self):
         sesion = Sesion()
@@ -53,7 +53,9 @@ class PruebasSesion(unittest.TestCase):
         self.assertTrue(sesion.terminada)
         for cpu in sesion.procesadores:
             self.assertEqual(con_signo(cpu.regs.leer(10)), -7)
-        (fila,) = sesion.historial
+        (ejecucion,) = sesion.historial
+        fila = ejecucion.resumenes
+        self.assertEqual(ejecucion.fuente, (EJEMPLOS / "ordenar_enteros_godbolt_O1.s").read_text())
         self.assertEqual([r.procesador for r in fila], list(AMBOS))
         self.assertEqual(fila[0].instrucciones, fila[1].instrucciones)
         self.assertLess(fila[0].ciclos, fila[1].ciclos)
@@ -79,7 +81,7 @@ class PruebasSesion(unittest.TestCase):
             sesion.cargar("nop\n" * (n + 1), AMBOS)
             sesion.ejecutar_todo()
         self.assertEqual(len(sesion.historial), HISTORIAL_EJECUCIONES)
-        self.assertEqual(sesion.historial[0][0].instrucciones, HISTORIAL_EJECUCIONES + 2)
+        self.assertEqual(sesion.historial[0].resumenes[0].instrucciones, HISTORIAL_EJECUCIONES + 2)
 
     def test_reiniciar_vuelve_al_inicio(self):
         sesion = Sesion()

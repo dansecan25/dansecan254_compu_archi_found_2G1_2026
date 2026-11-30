@@ -163,7 +163,7 @@ Y_EVENTOS = 391
 TEXTOS_EVENTO = {
     "stall": "stall: ID espera y EX recibe una burbuja",
     "flush": "flush: salto tomado, se descartan IF e ID",
-    "adelantamiento": "adelantamiento hacia EX",
+    "adelantamiento": "forwarding: el dato llega a EX sin esperar a WB",
 }
 
 
@@ -195,7 +195,7 @@ class DiagramaSegmentado(LienzoEscalable):
             MEMORIA_INSTRUCCIONES: BloqueMemoria(self, 90, 160, 76, 90, "Memoria\nde instr."),
             SUMADOR_PC: Sumador(self, 100, 72, 30),
             CONTROL: Bloque(self, 205, 60, 80, 34, "Control\n(decodif.)"),
-            UNIDAD_RIESGOS: Bloque(self, 300, 60, 90, 34, "Unidad de\nriesgos"),
+            UNIDAD_RIESGOS: Bloque(self, 300, 60, 90, 34, "Unidad de\nhazards"),
             BANCO_REGISTROS: BloqueBancoRegistros(self, 255, 150),
             EXTENSOR_SIGNO: Bloque(self, 270, 300, 70, 32, "Extensor\nde signo"),
             MUX_ALU: Multiplexor(self, 490, 206, 16, 44),
@@ -210,7 +210,7 @@ class DiagramaSegmentado(LienzoEscalable):
             self.bloques.update({
                 MUX_ADELANTO_A: Multiplexor(self, 450, 155, 16, 40, entradas=3),
                 MUX_ADELANTO_B: Multiplexor(self, 450, 200, 16, 40, entradas=3),
-                UNIDAD_ADELANTAMIENTO: Bloque(self, 440, 95, 90, 28, "Unidad de\nadelantam."),
+                UNIDAD_ADELANTAMIENTO: Bloque(self, 440, 95, 90, 28, "Unidad de\nforwarding"),
             })
         for unidad, x, nombre in REGISTROS:
             self.bloques[unidad] = RegistroEtapa(self, x, Y_REGISTRO, ANCHO_REGISTRO, ALTO_REGISTRO, nombre)

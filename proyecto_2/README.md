@@ -12,7 +12,7 @@ que ejecuta directamente el ensamblador que genera GodBolt con
 
 1. En [GodBolt](https://godbolt.org/) elija `RISC-V rv32gc clang (trunk)` y pegue el programa C.
 2. Copie el ensamblador del panel derecho (sirven la vista filtrada, que es la de omisión, y la
-   completa) y péguelo en el editor del simulador, o guárdelo en un `.s` y use "Abrir .s".
+   completa) y péguelo en la pestaña "Código e historial", o guárdelo en un `.s` y use "Abrir .s".
 3. "Ensamblar y cargar". El programa empieza en `main` y termina cuando `main` hace `ret`.
 
 Soporta todo RV32GC: enteros (I, M), atómicas (A), punto flotante simple y doble (F, D, con

@@ -52,8 +52,22 @@ TIPOS_ARCHIVO = (("Ensamblador RISC-V", "*.s *.S *.asm"), ("Todos", "*"))
 RITMO_MIN_MS = 20
 RITMO_MAX_MS = 2000
 RITMO_INICIAL_MS = 300
+TIEMPO_CIERRE_LISTAS_MS = 100   # espera tras perder el foco antes de cerrar listas abiertas
 
+ANCHO_COLUMNA_HISTORIAL = {"#": 40, "Procesador": 230}   # el resto, 90 px
+MARGENES_PANEL = 28          # px de pady entre las filas de una columna de procesador
 HISTORIAL_EJECUCIONES = 10   # x 2 procesadores = 20 filas (especificación, punto 6)
 PS_POR_NS = 1000
 CARPETA_EJEMPLOS = "ejemplos"                     # relativa a proyecto_2/
 EJEMPLO_INICIAL = "ordenar_enteros_godbolt_O1.s"  # se abre al iniciar para probar rápido
+
+# Cómo se llama cada evento en pantalla (hazard y forwarding como en clase).
+NOMBRES_EVENTO = {
+    "riesgo_datos": "Data hazard",
+    "riesgo_control": "Control hazard (salto)",
+    "salto_tomado": "Salto tomado",
+    "salto_no_tomado": "Salto no tomado",
+    "stall": "Stall (burbuja)",
+    "flush": "Flush (descarta IF e ID)",
+    "adelantamiento": "Forwarding",
+}

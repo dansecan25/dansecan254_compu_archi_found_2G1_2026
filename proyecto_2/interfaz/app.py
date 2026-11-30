@@ -13,8 +13,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from constants.interfaz import (
-    ANCHO_EDITOR,
-    ANCHO_NUMEROS_LINEA,
+    ANCHO_COLUMNA_HISTORIAL,
     BLOQUE,
     BORDE,
     CAMPO,
@@ -24,7 +23,6 @@ from constants.interfaz import (
     FONDO,
     FONDO_BARRA,
     FRACCION_PANTALLA,
-    FUENTE_CODIGO,
     FUENTE_MARCO,
     FUENTE_NORMAL,
     FUENTE_PEQUENA,
@@ -38,10 +36,13 @@ from constants.interfaz import (
     SELECCION,
     TEXTO,
     TEXTO_SECUNDARIO,
+    NOMBRES_EVENTO,
+    TIEMPO_CIERRE_LISTAS_MS,
     TIPOS_ARCHIVO,
     TITULO_VENTANA,
 )
 from constants.procesadores import EVENTOS
+from interfaz.editor_codigo import EditorCodigo
 from interfaz.panel_procesador import PanelProcesador
 from interfaz.sesion import Sesion
 from simulador.isa.errores import ErrorEnsamblador
@@ -95,17 +96,40 @@ class App:
         self._automatico = False
         self._poniendo_codigo = False
 
-        self.raiz.columnconfigure((1, 2), weight=1, uniform="procesador")
+        self.raiz.columnconfigure(0, weight=1)
         self.raiz.rowconfigure(1, weight=1)
         self._crear_controles()
-        self._crear_editor()
+        # Pestañas: los dos procesadores a todo el ancho, y aparte el código y el historial.
+        self.pestanas = ttk.Notebook(self.raiz)
+        self.pestanas.grid(row=1, column=0, sticky="nsew")
+        self.pestana_simulacion = tk.Frame(self.pestanas, bg=FONDO)
+        self.pestana_codigo = tk.Frame(self.pestanas, bg=FONDO, padx=6, pady=6)
+        self.pestanas.add(self.pestana_simulacion, text="Simulación")
+        self.pestanas.add(self.pestana_codigo, text="Código e historial")
+        # El modo (paso a paso, automático, completado) va a la derecha de las pestañas: en la barra no cabe.
+        self.modo = tk.Label(self.raiz, bg=FONDO, fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA)
+        self.modo.place(in_=self.pestanas, relx=1.0, x=-8, y=4, anchor="ne")
+
+        self.pestana_simulacion.columnconfigure((0, 1), weight=1, uniform="procesador")
+        self.pestana_simulacion.rowconfigure(0, weight=1)
         nombres = list(self.sesion.catalogo)
-        self.paneles = [PanelProcesador(self.raiz, nombres, nombre) for nombre in nombres[:2]]
-        for columna, panel in enumerate(self.paneles, start=1):
-            panel.grid(row=1, column=columna, sticky="nsew")
+        self.paneles = [PanelProcesador(self.pestana_simulacion, nombres, nombre) for nombre in nombres[:2]]
+        for columna, panel in enumerate(self.paneles):
+            panel.grid(row=0, column=columna, sticky="nsew")
             panel.selector.bind("<<ComboboxSelected>>", lambda _evento, p=panel: self._cambiar_procesador(p))
+
+        self.pestana_codigo.columnconfigure(0, weight=3, uniform="codigo")
+        self.pestana_codigo.columnconfigure(1, weight=2, uniform="codigo")
+        self.pestana_codigo.rowconfigure(0, weight=1)
+        self._crear_editor()
         self._crear_historial()
+        self._historial_dibujado: tuple = ()
+        self._ver_codigo_actual()
         self._habilitar_ejecucion(False)
+        # Si la ventana pierde el foco (alt+tab) con una lista desplegable abierta, la lista
+        # quedaba flotando encima de las otras aplicaciones.
+        self.raiz.bind_all("<FocusOut>", lambda _evento: self.raiz.after(TIEMPO_CIERRE_LISTAS_MS,
+                                                                         self._cerrar_listas_sin_foco))
 
         inicial = EJEMPLOS / EJEMPLO_INICIAL
         if inicial.exists():
@@ -145,82 +169,105 @@ class App:
 
         todo = ttk.Button(barra, text="Todo", command=lambda: self._ejecutar(self.sesion.ejecutar_todo))
         todo.pack(side="left", padx=(12, 2))
-        self.evento = tk.StringVar(value=EVENTOS[0])
-        ttk.Combobox(barra, textvariable=self.evento, values=EVENTOS, state="readonly",
-                     width=16).pack(side="left", padx=(12, 2))
+        tk.Label(barra, text="Correr hasta el evento:", bg=FONDO_BARRA, fg=TEXTO_SECUNDARIO,
+                 font=FUENTE_PEQUENA).pack(side="left", padx=(12, 2))
+        self.evento = tk.StringVar(value=NOMBRES_EVENTO[EVENTOS[0]])
+        self.selector_evento = ttk.Combobox(barra, textvariable=self.evento, state="readonly", width=23,
+                                            values=[NOMBRES_EVENTO[evento] for evento in EVENTOS])
+        self.selector_evento.pack(side="left", padx=2)
         hasta = ttk.Button(barra, text="Hasta evento", command=self._hasta_evento)
         hasta.pack(side="left", padx=2)
         reiniciar = ttk.Button(barra, text="Reiniciar", command=self._reiniciar)
         reiniciar.pack(side="left", padx=(12, 2))
         self._botones += [todo, hasta, reiniciar]
-        self.modo = tk.Label(barra, bg=FONDO_BARRA, fg=TEXTO_SECUNDARIO, font=FUENTE_PEQUENA)
-        self.modo.pack(side="left", padx=14)
 
     def _crear_editor(self) -> None:
-        marco = tk.Frame(self.raiz, bg=FONDO, padx=6)
-        marco.grid(row=1, column=0, rowspan=2, sticky="nsew")
-        marco.rowconfigure(0, weight=1)
-        self.editor = tk.Text(marco, width=ANCHO_EDITOR, bg=CAMPO, fg=TEXTO, insertbackground=TEXTO,
-                              font=FUENTE_CODIGO, undo=True, wrap="none")
-        # Números de línea: los errores del ensamblador se reportan por línea.
-        self.numeros = tk.Canvas(marco, width=ANCHO_NUMEROS_LINEA, bg=FONDO_BARRA, highlightthickness=0)
-        barra = ttk.Scrollbar(marco, orient="vertical", command=self.editor.yview)
+        marco = tk.Frame(self.pestana_codigo, bg=FONDO)
+        marco.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        marco.rowconfigure(1, weight=1)
+        marco.columnconfigure(0, weight=1)
 
-        def desplazar(*posicion):
-            barra.set(*posicion)
-            self._dibujar_numeros()
+        cabecera = tk.Frame(marco, bg=FONDO)
+        cabecera.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        self.titulo_codigo = tk.Label(cabecera, bg=FONDO, fg=TEXTO, font=FUENTE_NORMAL, anchor="w")
+        self.titulo_codigo.pack(side="left")
+        self.boton_codigo_actual = ttk.Button(cabecera, text="Volver al código actual",
+                                              command=self._ver_codigo_actual)
 
-        self.editor.configure(yscrollcommand=desplazar)
-        self.numeros.grid(row=0, column=0, sticky="ns")
-        self.editor.grid(row=0, column=1, sticky="nsew")
-        barra.grid(row=0, column=2, sticky="ns")
-        marco.columnconfigure(1, weight=1)
+        # El editor (lo que se ensambla) y el visor de una ejecución pasada ocupan el mismo lugar.
+        self.cuadro_editor = EditorCodigo(marco)
+        self.cuadro_editor.grid(row=1, column=0, sticky="nsew")
+        self.visor = EditorCodigo(marco, solo_lectura=True)
+        self.visor.grid(row=1, column=0, sticky="nsew")
+        self.visor.grid_remove()
+        self.editor = self.cuadro_editor.texto
         self.editor.tag_configure("error", background=ERROR)
         self.editor.bind("<<Modified>>", self._codigo_cambiado)
-        self.editor.bind("<Configure>", lambda _evento: self._dibujar_numeros())
-        self.mensaje = tk.Label(marco, bg=FONDO, fg=ERROR, font=FUENTE_NORMAL, anchor="w",
-                                justify="left", wraplength=ANCHO_EDITOR * 8)
-        self.mensaje.grid(row=1, column=0, columnspan=3, sticky="ew")
 
-    def _dibujar_numeros(self) -> None:
-        self.numeros.delete("all")
-        indice = self.editor.index("@0,0")
-        while (linea := self.editor.dlineinfo(indice)) is not None:
-            numero = indice.split(".")[0]
-            self.numeros.create_text(ANCHO_NUMEROS_LINEA - 4, linea[1], anchor="ne", text=numero,
-                                     fill=TEXTO_SECUNDARIO, font=FUENTE_CODIGO)
-            indice = self.editor.index(f"{indice}+1line")
-            if self.editor.compare(indice, ">=", "end"):
-                break
+        self.mensaje = tk.Label(marco, bg=FONDO, fg=ERROR, font=FUENTE_NORMAL, anchor="w", justify="left")
+        self.mensaje.grid(row=2, column=0, sticky="ew")
+        marco.bind("<Configure>", lambda evento: self.mensaje.config(wraplength=evento.width))
 
     def _codigo_cambiado(self, _evento=None) -> None:
         if not self.editor.edit_modified():
             return
         self.editor.edit_modified(False)
-        self._dibujar_numeros()
+        self.cuadro_editor.dibujar_numeros()
         if self.sesion.cargada and not self._poniendo_codigo:
             self.mensaje.config(text="El código cambió: presione «Ensamblar y cargar» para simularlo.",
                                 fg=TEXTO_SECUNDARIO)
 
     def _crear_historial(self) -> None:
-        marco = tk.Frame(self.raiz, bg=FONDO, padx=6, pady=6)
-        marco.grid(row=2, column=1, columnspan=2, sticky="ew")
-        tk.Label(marco, text="Historial (últimas ejecuciones)", bg=FONDO, fg=TEXTO,
-                 font=FUENTE_NORMAL).pack(anchor="w")
+        marco = tk.Frame(self.pestana_codigo, bg=FONDO)
+        marco.grid(row=0, column=1, sticky="nsew")
+        marco.rowconfigure(1, weight=1)
+        marco.columnconfigure(0, weight=1)
+        tk.Label(marco, text="Historial (últimas ejecuciones) · elija una para ver su código",
+                 bg=FONDO, fg=TEXTO, font=FUENTE_NORMAL, anchor="w").grid(row=0, column=0, sticky="ew",
+                                                                         pady=(0, 4))
         columnas = ("#", "Procesador", "Ciclos", "Instrucciones", "CPI", "Tiempo")
-        self.historial = ttk.Treeview(marco, columns=columnas, show="headings", height=3)
+        self.historial = ttk.Treeview(marco, columns=columnas, show="headings", selectmode="browse")
         for columna in columnas:
             self.historial.heading(columna, text=columna)
-            self.historial.column(columna, width=110, anchor="e")
-        self.historial.pack(fill="x")
+            self.historial.column(columna, width=ANCHO_COLUMNA_HISTORIAL.get(columna, 90), anchor="e")
+        self.historial.grid(row=1, column=0, sticky="nsew")
+        self.historial.bind("<<TreeviewSelect>>", self._ver_ejecucion)
+
+    def _ver_codigo_actual(self) -> None:
+        self.historial.selection_remove(self.historial.selection())
+        self.visor.grid_remove()
+        self.cuadro_editor.grid()
+        self.boton_codigo_actual.pack_forget()
+        self.titulo_codigo.config(text="Código actual (el que se ensambla y corre)")
+
+    def _ver_ejecucion(self, _evento=None) -> None:
+        seleccion = self.historial.selection()
+        if not seleccion:
+            return
+        numero = int(seleccion[0].split("-")[0])
+        ejecucion = self.sesion.historial[numero]
+        procesadores = " y ".join(resumen.procesador for resumen in ejecucion.resumenes)
+        self.titulo_codigo.config(text=f"Ejecución #{numero + 1}: {procesadores}")
+        self.visor.poner(ejecucion.fuente)
+        self.cuadro_editor.grid_remove()
+        self.visor.grid()
+        self.boton_codigo_actual.pack(side="right")
+
+    def _cerrar_listas_sin_foco(self) -> None:
+        try:
+            con_foco = self.raiz.focus_get() is not None
+        except (KeyError, tk.TclError):   # el foco está en la lista desplegable misma
+            con_foco = True
+        if con_foco:
+            return
+        for selector in (self.selector_evento, *(panel.selector for panel in self.paneles)):
+            self.raiz.tk.call("ttk::combobox::Unpost", str(selector))
 
     # --- Acciones --------------------------------------------------------------
 
     def _poner_codigo(self, texto: str) -> None:
         self._poniendo_codigo = True
-        self.editor.delete("1.0", "end")
-        self.editor.insert("1.0", texto)
-        self.editor.update_idletasks()
+        self.cuadro_editor.poner(texto)
         self._codigo_cambiado()
         self._poniendo_codigo = False
 
@@ -247,6 +294,8 @@ class App:
             self.sesion.cargar(self.editor.get("1.0", "end-1c"), nombres, self.comprimir.get())
         except ErrorEnsamblador as error:
             self.sesion.procesadores = []
+            self._ver_codigo_actual()
+            self.pestanas.select(self.pestana_codigo)
             self.editor.tag_add("error", f"{error.numero_linea}.0", f"{error.numero_linea}.end")
             self.editor.see(f"{error.numero_linea}.0")
             self.mensaje.config(text=str(error), fg=ERROR)
@@ -255,6 +304,7 @@ class App:
             self._habilitar_ejecucion(False)
             return
         self._habilitar_ejecucion(True)
+        self.pestanas.select(self.pestana_simulacion)
         self._refrescar()
 
     def _retroceder(self) -> None:
@@ -280,10 +330,11 @@ class App:
 
     def _hasta_evento(self) -> None:
         resultado = {}
-        evento = self.evento.get()
+        nombre = self.evento.get()
+        evento = next(clave for clave, texto in NOMBRES_EVENTO.items() if texto == nombre)
         if self._ejecutar(lambda: resultado.update(visto=self.sesion.ejecutar_hasta(evento))):
             if not resultado["visto"]:
-                messagebox.showinfo("Hasta evento", f"El programa terminó sin '{evento}'.",
+                messagebox.showinfo("Hasta evento", f"El programa terminó sin '{nombre}'.",
                                     parent=self.raiz)
 
     def _alternar_ritmo(self) -> None:
@@ -329,9 +380,18 @@ class App:
         for panel, cpu, instantanea in zip(self.paneles, self.sesion.procesadores, self.sesion.instantaneas):
             panel.mostrar(cpu, instantanea)
         self._actualizar_modo()
+        self._dibujar_historial()
+
+    def _dibujar_historial(self) -> None:
+        """Solo cuando entra una ejecución nueva, para no perder la fila elegida en cada ciclo."""
+        dibujado = tuple(map(id, self.sesion.historial))
+        if dibujado == self._historial_dibujado:
+            return
+        self._historial_dibujado = dibujado
+        self._ver_codigo_actual()
         self.historial.delete(*self.historial.get_children())
-        for numero, fila in enumerate(self.sesion.historial, start=1):
-            for resumen in fila:
-                self.historial.insert("", "end", values=(
-                    numero, resumen.procesador, resumen.ciclos, resumen.instrucciones,
+        for numero, ejecucion in enumerate(self.sesion.historial):
+            for columna, resumen in enumerate(ejecucion.resumenes):
+                self.historial.insert("", "end", iid=f"{numero}-{columna}", values=(
+                    numero + 1, resumen.procesador, resumen.ciclos, resumen.instrucciones,
                     f"{resumen.cpi:.2f}", f"{resumen.tiempo_ps / PS_POR_NS:,.1f} ns"))
