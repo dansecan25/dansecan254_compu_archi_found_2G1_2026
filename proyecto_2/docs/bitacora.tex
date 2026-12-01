@@ -1,0 +1,380 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+\title{Bitácora --- Proyecto Grupal 2\\
+\large Simulación de procesadores básicos RISC-V (RV32GC)\\
+CE1107 Fundamentos de Arquitectura de Computadores}
+\author{Daniel Serrano \and Yherland Elizondo Cordero}
+\date{Noviembre -- diciembre 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Resumen del sistema}
+
+El sistema es un simulador escrito en Python, con interfaz en \cod{tkinter}, de cuatro
+procesadores RV32GC:
+\begin{itemize}
+  \item uniciclo;
+  \item multiciclo;
+  \item segmentado que resuelve los riesgos con \emph{stalls};
+  \item segmentado con unidad de \emph{hazards} y \emph{forwarding}.
+\end{itemize}
+
+La interfaz ejecuta dos de ellos a la vez sobre el mismo programa. Para cada uno muestra los
+módulos de hardware activos, las métricas, los registros y la memoria. El programa de entrada
+es el ensamblador que genera GodBolt con \cod{RISC-V rv32gc clang (trunk)}.
+
+El trabajo se organizó con el flujo de ramas que pide la especificación: ramas de trabajo
+creadas desde \cod{develop} y fusionadas de vuelta a \cod{develop}. Las entradas siguientes se
+ordenan por día y resumen el diseño implementado en cada uno.
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Integrante & Responsabilidades principales \\
+\midrule
+Daniel Serrano & Ensamblador y preprocesador para la salida de GodBolt; ISA RV32GC
+(I, M, A, F, D, Zicsr, C); uniciclo y multiciclo; latencias y temporización; interfaz gráfica
+y diagramas; ejemplos de riesgos; validación con programas en C. \\
+Yherland Elizondo Cordero & Ruta de datos segmentada de cinco etapas; procesador segmentado
+con \emph{stalls}; procesador segmentado con unidad de \emph{hazards} y \emph{forwarding};
+sincronización de la búsqueda con \cod{fence.i}; validación con programas en C. \\
+\bottomrule
+\end{tabularx}
+\caption{División del trabajo.}
+\end{table}
+
+\section*{Herramientas utilizadas}
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Herramienta & Uso \\
+\midrule
+Python 3 y \cod{tkinter} & Lenguaje del simulador e interfaz gráfica. \\
+\cod{unittest} & Pruebas automáticas de cada módulo: ensamblador, semántica, procesadores y sesión. \\
+GodBolt (\cod{RISC-V rv32gc clang (trunk)}) & Compilación de los programas en C de prueba. \\
+\cod{capstone} & Desensamblador de referencia para verificar las codificaciones. \\
+\cod{unicorn} (núcleo de QEMU) & Emulador de referencia para comparar registros y memoria al terminar. \\
+Git y GitHub & Control de versiones con ramas de trabajo desde \cod{develop}. \\
+Overleaf & Redacción de esta bitácora. \\
+\bottomrule
+\end{tabularx}
+\caption{Herramientas de desarrollo, automatización y validación.}
+\end{table}
+
+%-------------------------------------------------------------------------------
+\section{Martes 24 de noviembre de 2026}
+
+\subsection*{Estudio del problema y estructura del repositorio (Daniel)}
+
+\begin{itemize}
+  \item Se agregaron al repositorio el enunciado y la \emph{green card} de RISC-V.
+  \item Se movió todo a \cod{proyecto\_2/}, como pide la estructura de la rama principal.
+  \item Se compiló en GodBolt un primer programa de prueba en C (\cod{ordenar\_promedio.c}) y
+  se guardó su salida en las dos vistas: la filtrada (la de la web por defecto) y la completa.
+  \item Del análisis de esa salida salieron los requisitos del ensamblador:
+  \begin{itemize}
+    \item nombres ABI de los registros (\cod{a0}, \cod{sp}, \dots);
+    \item etiquetas locales (\cod{.LBB0\_1});
+    \item relocalizaciones \cod{\%hi} y \cod{\%lo}, que parten una dirección en sus 20 bits altos y 12 bajos;
+    \item pseudoinstrucciones (\cod{li}, \cod{mv}, \cod{call}, \cod{ret});
+    \item en la vista filtrada no aparecen \cod{.text} ni \cod{.data}, así que la sección de cada
+    etiqueta se deduce de lo que le sigue.
+  \end{itemize}
+  \item Se implementó el preprocesador: separa texto de datos, resuelve directivas y guarda la
+  línea original de cada instrucción para reportar errores.
+  \item Se agregaron los componentes gráficos base para dibujar rutas de datos: bloques,
+  multiplexores, ALU y cables resaltables.
+\end{itemize}
+
+%-------------------------------------------------------------------------------
+\section{Jueves 26 de noviembre de 2026}
+
+\subsection*{Uniciclo, constantes y plan de trabajo (Daniel)}
+\begin{itemize}
+  \item Se definieron las constantes del sistema en \cod{constants/}: formatos y
+  codificación de la ISA, registros, mapa de memoria, latencias y unidades de hardware. Así
+  no quedan números mágicos en el código.
+  \item Se escribió el plan de trabajo con la división de tareas y el cronograma.
+  \item Se implementó el procesador uniciclo: búsqueda, decodificación, ejecución, memoria y
+  escritura en un solo ciclo.
+\end{itemize}
+
+\subsection*{Modelo de fases y temporización (Daniel)}
+
+Cada clase de instrucción recorre solo las fases que necesita de IF, ID, EX, MEM y WB
+(tabla~\ref{tab:fases}). A cada elemento de hardware se le asignó una latencia y, a partir de
+ellas, se calcula el periodo de reloj de cada procesador:
+\begin{itemize}
+  \item \textbf{Uniciclo:} el reloj debe alcanzar para la instrucción más lenta.
+  \item \textbf{Multiciclo:} el reloj alcanza para la fase más lenta. Una unidad lenta, como
+  MUL/DIV o la FPU, ocupa más ciclos en EX en vez de alargar el reloj.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Clase & Fases & Ruta (ps) \\
+\midrule
+\cod{load} & IF, ID, EX, MEM, WB & 800 \\
+\cod{store} & IF, ID, EX, MEM & 700 \\
+\cod{alu}, \cod{mul}, \cod{div}, \cod{jump}, \cod{fpu}, \cod{csr} & IF, ID, EX, WB & 600 \\
+\cod{branch} & IF, ID, EX & 500 \\
+\bottomrule
+\end{tabular}
+\caption{Fases por clase y duración de su ruta con IF = MEM = EX = 200~ps y ID = WB = 100~ps.}
+\label{tab:fases}
+\end{table}
+
+Con estas latencias, el reloj del uniciclo es de 800~ps (lo fija la carga) y el del
+multiciclo de 200~ps. Se agregaron pruebas que verifican las aristas de la
+máquina de estados y los periodos.
+
+\subsection*{Procesador multiciclo (Daniel)}
+\begin{itemize}
+  \item La máquina de estados avanza una fase por ciclo según la clase de la instrucción.
+  \item Los registros internos (IR, A, B, ALUOut, MDR) guardan el resultado de una fase para la
+  siguiente.
+  \item Las unidades largas (MUL/DIV, FPU) pueden ocupar varios ciclos en EX sin alargar el
+  reloj.
+\end{itemize}
+
+\subsection*{Procesadores segmentados (Yherland)}
+\begin{itemize}
+  \item \textbf{Ruta común.} Se implementó la ruta de datos de cinco etapas, compartida por
+  los dos segmentados, con registros de segmentación entre etapas. WB escribe antes de que ID
+  lea en el mismo ciclo.
+  \item \textbf{Segmentado con stalls.} Si la instrucción en ID depende de una que está en EX o
+  en MEM, ID espera y en EX entra una burbuja.
+  \item \textbf{Segmentado con forwarding.}
+  \begin{itemize}
+    \item El operando se toma de EX/MEM o de MEM/WB; EX/MEM tiene prioridad.
+    \item Solo se detiene en el caso carga--uso, porque el dato de una carga existe hasta el
+    final de MEM.
+  \end{itemize}
+  \item \textbf{Riesgos de control.} Un salto tomado se resuelve en EX y descarta (\emph{flush})
+  las instrucciones que estaban en IF e ID.
+  \item \textbf{Métricas:} ciclos, instrucciones, CPI, tiempo, stalls, flushes y forwardings.
+\end{itemize}
+
+\paragraph{Lógica de la unidad de \emph{hazards} y de \emph{forwarding}.}
+\begin{itemize}
+  \item Hay dependencia cuando la instrucción en ID lee un registro que todavía no escribe una
+  instrucción anterior. Se compara también el banco (\cod{x} o \cod{f}), porque \cod{x5} y
+  \cod{f5} son registros distintos, y \cod{x0} nunca genera dependencia.
+  \item \textbf{Con stalls:} ID espera mientras la instrucción de la que depende esté en EX o
+  en MEM.
+  \item \textbf{Con forwarding:} solo espera un ciclo si depende de una carga que está en EX.
+  \item \textbf{Salto:} si en EX hay un salto incondicional o uno condicional que se toma, se
+  descartan las instrucciones de IF e ID.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Situación del operando en EX & Valor que entra a la ALU \\
+\midrule
+Sin dependencia & el leído del banco en ID \\
+La instrucción anterior lo escribe & el resultado guardado en EX/MEM \\
+Lo escribe la de dos antes (o una carga) & el valor guardado en MEM/WB \\
+\bottomrule
+\end{tabular}
+\caption{Selección de los muxes de forwarding. Si las dos aplican, gana EX/MEM por ser el más reciente.}
+\end{table}
+
+\subsection*{Interfaz base (Daniel)}
+\begin{itemize}
+  \item Se creó la ventana principal con editor de código y dos columnas de procesador, cada
+  una con su selector.
+  \item Se implementaron los tres modos de ejecución de la especificación: paso a paso, a
+  ritmo y completa. Se agregó un cuarto, ``hasta evento''.
+  \item Se agregó el historial de las últimas 10 ejecuciones (20 filas).
+  \item La lógica de los botones quedó en una clase \cod{Sesion} sin \cod{tkinter}, para
+  probarla con pruebas unitarias.
+\end{itemize}
+
+%-------------------------------------------------------------------------------
+\section{Viernes 27 de noviembre de 2026}
+
+\subsection*{Diagramas de ruta de datos y de la FSM (Daniel)}
+\begin{itemize}
+  \item \textbf{Diagrama de la ruta de datos.} Lo comparten uniciclo y multiciclo. Tiene PC,
+  mux del PC, memorias, control, banco de registros, extensor de signo, mux de la ALU, ALU,
+  MUL/DIV, sumadores y mux de escritura.
+  \item \textbf{Registros internos.} El multiciclo agrega sobre el mismo dibujo sus registros
+  internos, en los puntos donde corta la ruta.
+  \item \textbf{Resaltado.} Los bloques activos salen del simulador, en
+  \cod{unidades\_activas} de cada instantánea, en vez de adivinarse a partir del texto de la
+  instrucción. Un cable se resalta solo cuando están activos todos los bloques que une.
+  \item \textbf{Diagrama de la FSM.} Muestra el estado actual y las transiciones posibles,
+  rotuladas con las clases de instrucción que las toman.
+  \item \textbf{Escalado.} Los diagramas se dibujan en coordenadas fijas y se escalan al
+  espacio disponible, letra incluida.
+\end{itemize}
+
+%-------------------------------------------------------------------------------
+\section{Sábado 28 de noviembre de 2026}
+
+\subsection*{Mejoras de uso (Daniel)}
+\begin{itemize}
+  \item \textbf{Botón ``Atrás''.} Como la simulación es determinista, retroceder un paso
+  equivale a recargar el programa y repetir todos los pasos menos el último.
+  \item \textbf{Números de línea.} El editor los muestra para ubicar los errores del ensamblador.
+  \item \textbf{Aviso de código sin ensamblar.} Aparece cuando el código cambió después de
+  cargarlo.
+\end{itemize}
+
+\subsection*{Extensiones F, D, A y Zicsr (Daniel)}
+Se empezó a completar el conjunto RV32GC con las extensiones que usa el código de clang para C.
+\begin{itemize}
+  \item \textbf{F y D (punto flotante).}
+  \begin{itemize}
+    \item La aritmética IEEE 754 se implementó con fracciones exactas, porque el
+    \cod{float} de Python no permite elegir el modo de redondeo.
+    \item Cubre los cinco modos de redondeo (RNE, RTZ, RDN, RUP, RMM) y las banderas
+    \cod{fflags} (NV, DZ, OF, UF, NX).
+    \item \cod{fmadd} y su familia hacen un solo redondeo.
+    \item Los \cod{float} simples se guardan en registros de 64 bits con
+    \emph{NaN-boxing}.
+  \end{itemize}
+  \item \textbf{A:} \cod{lr}/\cod{sc} con reserva y las operaciones \cod{amo*}.
+  \item \textbf{Zicsr:} \cod{fflags}, \cod{frm}, \cod{fcsr}. Los contadores \cod{cycle},
+  \cod{time} e \cod{instret} salen de las métricas de cada procesador.
+  \item \textbf{Decodificador.} Se reescribió con patrones máscara/coincidencia, ordenados
+  del más específico al más general.
+\end{itemize}
+
+
+%-------------------------------------------------------------------------------
+\section{Domingo 29 de noviembre de 2026}
+
+\subsection*{Extensión C y soporte de programas en C (Daniel)}
+
+\paragraph{Extensión C (instrucciones comprimidas).}
+\begin{itemize}
+    \item Instrucciones de 16 bits con relajación: si una instrucción comprimida deja de
+    alcanzar su destino, vuelve a 32 bits y se repite la asignación de direcciones.
+    \item Se agregó a la interfaz la casilla ``Comprimir (C)''.
+\end{itemize}
+
+\paragraph{Compatibilidad con clang.}
+\begin{itemize}
+  \item \textbf{Símbolos.} Alias de símbolos (\cod{.set}, \cod{=}) y bloques comunes
+  (\cod{.comm}).
+  \item \textbf{Biblioteca mínima de C en ensamblador.} Incluye \cod{memcpy}, \cod{memset},
+  \cod{memcmp}, \cod{strlen}, la división de 64 bits (\cod{\_\_divdi3} y familia) y
+  \cod{sqrt}. Se enlaza solo si el programa la usa.
+\end{itemize}
+
+\paragraph{Ruta segmentada con tres operandos.}
+\begin{itemize}
+  \item Se agregó a la ruta segmentada el tercer operando de \cod{fmadd}.
+  \item Se corrigió el forwarding para distinguir los bancos \cod{x} y \cod{f}: antes
+  confundía \cod{x5} con \cod{f5} y recortaba los \cod{double} a 32 bits.
+\end{itemize}
+
+\paragraph{Validación.}
+Herramientas de automatización usadas:
+\begin{itemize}
+  \item la API de GodBolt, para compilar programas de prueba propios;
+  \item \cod{capstone}, para comparar las codificaciones;
+  \item \cod{unicorn} (el núcleo de QEMU), como referencia de ejecución.
+\end{itemize}
+Resultados:
+\begin{itemize}
+  \item las 44\,984 medias palabras comprimidas posibles se codifican igual que en
+  \cod{capstone};
+  \item 26 programas en C, compilados con \cod{-O0} y \cod{-O2}, dejan en los cuatro
+  procesadores, con y sin compresión, los mismos registros y la misma memoria que QEMU.
+\end{itemize}
+Los programas y los resultados esperados quedaron en \cod{tests/test\_godbolt.py}, que no
+necesita esas herramientas para correr.
+
+\paragraph{Ejemplos de riesgos (punto 7).}
+Cuatro programas muestran un riesgo que se resuelve en un procesador y en el otro no
+(tabla~\ref{tab:riesgos}).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Programa & Stalls (con stalls) & Stalls (con forwarding) & Flushes \\
+\midrule
+\cod{riesgos\_datos.s} & 10 & 0 & 0 \\
+\cod{riesgos\_carga\_uso.s} & 12 & 1 & 0 \\
+\cod{riesgos\_control.s} & 15 & 0 & 6 \\
+\cod{riesgos\_flotantes.s} & 12 & 1 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Ejemplos de riesgos. El único stall que queda con forwarding es el de carga--uso.}
+\label{tab:riesgos}
+\end{table}
+
+\paragraph{Vista del pipeline.}
+\begin{itemize}
+  \item Se dibujó la ruta de datos segmentada completa: registros IF/ID, ID/EX, EX/MEM y
+  MEM/WB, unidad de \emph{hazards} y, en la versión con forwarding, su unidad y sus muxes.
+  \item Sobre cada etapa se muestra la instrucción que la ocupa.
+  \item Un cable se resalta según la clase de la instrucción que lo recorre. Por ejemplo, un
+  \emph{store} lleva rs2 a la memoria y una carga devuelve su dato por MEM/WB.
+\end{itemize}
+
+\subsection*{Reorganización de la interfaz (Daniel)}
+\begin{itemize}
+  \item \textbf{Pestaña ``Simulación''.} Los dos procesadores ocupan todo el ancho. Debajo de
+  cada uno van sus métricas y sus pestañas de registros enteros, flotantes y memoria.
+  \item \textbf{Pestaña ``Código e historial''.}
+  \begin{itemize}
+    \item Tiene el editor y el historial.
+    \item Al elegir una ejecución pasada se ve, sin poder editarlo, el código que corrió.
+    \item Por defecto se ve el código actual.
+  \end{itemize}
+  \item \textbf{Alto de los diagramas.} Cada diagrama se achica lo necesario para que las
+  métricas y los registros quepan completos.
+  \item \textbf{Zonas sin repintar.} Al cambiar de procesador quedaban zonas negras: tkinter
+  movía los widgets pero no los repintaba. Se corrigió forzando el repintado cuando un
+  diagrama cambia de alto.
+  \item \textbf{Nombres en pantalla.} Los términos quedaron como en el curso: \emph{data
+  hazard}, \emph{control hazard}, \emph{stall}, \emph{flush} y \emph{forwarding}.
+  \item \textbf{Eventos nuevos.} Se agregaron ``salto tomado'' y ``salto no tomado''.
+\end{itemize}
+
+%-------------------------------------------------------------------------------
+\section{Lunes 30 de noviembre de 2026}
+
+\subsection*{Sincronización con \cod{fence.i} en los segmentados (Yherland)}
+\begin{itemize}
+  \item \cod{fence.i} obliga a que las búsquedas posteriores vean las escrituras previas a la
+  memoria de instrucciones.
+  \item Se ajustó la búsqueda del pipeline para respetarlo y se agregaron sus pruebas.
+\end{itemize}
+
+\subsection*{Justificación de latencias}
+\begin{itemize}
+  \item Se documentó en \cod{JUSTIFICACION\_LATENCIAS.md} el origen de cada latencia,
+  con referencias, y cómo se obtiene con ellas el periodo de cada procesador
+  (punto~10 de la especificación).
+  \item Quedan pendientes las latencias realistas del multiplicador/divisor y de la FPU, y la
+  latencia del mux de forwarding, que haría el ciclo del segmentado con forwarding un poco
+  más largo que el del segmentado con stalls.
+\end{itemize}
+
+\end{document}
