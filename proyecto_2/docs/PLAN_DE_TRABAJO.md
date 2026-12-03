@@ -188,7 +188,7 @@ de Daniel: correr código C.
   * Los segmentados recibieron el cambio mínimo para lo nuevo: tercer operando (rs3), bancos x/f
     en el adelantamiento (antes x5 y f5 se confundían y un double se recortaba a 32 bits) y las
     atómicas tratadas como cargas en la unidad de riesgos.
-Pendiente: D7 (latencias con referencias; la FPU quedó provisional igual a la ALU) y, de Y8, la tabla ciclo × etapa. El diagrama del pipeline ya está (lo hizo Daniel): `interfaz/diagrama_segmentado.py`, con registros de segmentación, unidad de riesgos y de adelantamiento, y la instrucción de cada etapa.
+D7 hecho (v2): latencias realistas en `constants/latencias.py`, unidades largas de varios ciclos en EX también en los segmentados y mux de forwarding que alarga su reloj. Pendiente de Y8: la tabla ciclo × etapa. El diagrama del pipeline ya está (lo hizo Daniel): `interfaz/diagrama_segmentado.py`, con registros de segmentación, unidad de riesgos y de adelantamiento, y la instrucción de cada etapa.
 
 **Reasignación (26/11):** la ventana principal y las métricas (antes Y1 y Y2) pasan a
 Daniel como D10 y D11; Yherland se queda con los segmentados, su vista y F/D/A/Zicsr.

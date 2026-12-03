@@ -53,7 +53,7 @@ class PruebasEjemplosDeRiesgos(unittest.TestCase):
         self.assertEqual(cpus["Uniciclo"].regs.leer(10), 30)   # (5+4+3+2+1) * 2
 
     def test_flotantes_distingue_bancos(self):
-        cpus = self.comparar("riesgos_flotantes.s", stalls=(12, 1), flushes=0, adelantamientos=7)
+        cpus = self.comparar("riesgos_flotantes.s", stalls=(21, 10), flushes=0, adelantamientos=7)   # 9 de la FPU
         cpu = cpus[SegmentadoAdelantamiento.nombre]
         resultado = cpu.memoria.leer(cpu.programa.simbolos["valores"] + 16, 8)
         self.assertEqual(struct.unpack("<d", resultado.to_bytes(8, "little"))[0], 8.25)

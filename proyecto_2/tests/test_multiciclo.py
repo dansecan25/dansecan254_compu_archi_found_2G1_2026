@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from constants.latencias import LATENCIAS_PS, MUL_DIV
+from constants.latencias import LATENCIAS_PS, MULTIPLICADOR
 from constants.procesadores import (
     EX,
     ID,
@@ -146,7 +146,7 @@ class PruebasEstadoFSM(unittest.TestCase):
 
 class PruebasUnidadesLargas(unittest.TestCase):
     def test_mul_ocupa_varios_ciclos_en_ex(self):
-        with patch.dict(LATENCIAS_PS, {MUL_DIV: 700}):
+        with patch.dict(LATENCIAS_PS, {MULTIPLICADOR: 700}):
             cpu = cargar("li a0, 6\nli a1, 7\nmul a2, a0, a1\n")
             pasos(cpu, 8)
             fases = [fase_de(i) for i in pasos(cpu, 7)]
