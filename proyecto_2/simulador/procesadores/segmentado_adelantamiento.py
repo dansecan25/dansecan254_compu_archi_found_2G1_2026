@@ -9,6 +9,7 @@ from utils.bits import sin_signo
 
 class SegmentadoAdelantamiento(Segmentado):
     nombre = "Segmentado con forwarding"
+    con_forwarding = True
 
     def _debe_esperar(self, ins: Instruccion, ejecucion: RegistroSegmentacion | None,
                       memoria: RegistroSegmentacion | None) -> bool:

@@ -5,7 +5,7 @@ from pathlib import Path
 from constants.memoria import DIRECCION_FIN
 from constants.procesadores import ETAPAS, MEMORIA_DATOS
 from simulador.isa.ensamblador import ensamblar
-from simulador.nucleo.temporizacion import periodo_uniciclo
+from simulador.nucleo.temporizacion import latencia_ruta, periodo_uniciclo
 from simulador.procesadores.uniciclo import Uniciclo
 from utils.bits import con_signo
 
@@ -116,8 +116,9 @@ class PruebasUniciclo(unittest.TestCase):
         self.assertEqual(inst.registros[11], 9)
         self.assertEqual(inst.pc, 12)
 
-    def test_periodo_es_la_ruta_de_lw(self):
-        self.assertEqual(periodo_uniciclo(), 800)   # Patterson & Hennessy, sección 4.6
+    def test_periodo_lo_fija_la_ruta_mas_lenta(self):
+        self.assertEqual(latencia_ruta("load"), 800)   # Patterson & Hennessy, sección 4.6
+        self.assertEqual(periodo_uniciclo(), latencia_ruta("div"))   # con RV32M manda el divisor
 
 
 if __name__ == "__main__":

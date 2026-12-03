@@ -3,7 +3,6 @@
 from abc import abstractmethod
 from dataclasses import dataclass
 
-from constants import latencias
 from constants import procesadores as hardware
 from constants.isa import TAMANO_INSTRUCCION, TAMANO_INSTRUCCION_COMPRIMIDA
 from constants.memoria import DIRECCION_FIN
@@ -11,6 +10,7 @@ from simulador.isa import compresion, semantica
 from simulador.isa.decodificador import decodificar
 from simulador.isa.instruccion import Instruccion
 from simulador.nucleo.programa import Programa
+from simulador.nucleo.temporizacion import ciclos_ex_segmentado, periodo_segmentado
 from simulador.procesadores.base import Instantanea, Procesador
 
 
@@ -21,18 +21,17 @@ class RegistroSegmentacion:
     b: int = 0
     c: int = 0          # rs3: solo fmadd y familia
     resultado: int = 0
+    ciclos_ex_restantes: int | None = None   # None: todavía no empieza EX
 
 
 class Segmentado(Procesador):
+    con_forwarding = False   # el mux de forwarding alarga EX (constants/latencias.py)
+
     def __init__(self):
         super().__init__()
         self.etapas: dict[str, RegistroSegmentacion | None] = dict.fromkeys(hardware.ETAPAS)
         self._texto_sincronizado: bytes | None = None
-        self.periodo_ps = max(latencias.LATENCIAS_PS[elemento] for elemento in (
-            latencias.MEMORIA_INSTRUCCIONES, latencias.LECTURA_REGISTROS,
-            latencias.ALU, latencias.MUL_DIV, latencias.MEMORIA_DATOS,
-            latencias.ESCRITURA_REGISTROS,
-        ))
+        self.periodo_ps = periodo_segmentado(self.con_forwarding)
 
     def cargar(self, programa: Programa) -> None:
         super().cargar(programa)
@@ -58,7 +57,12 @@ class Segmentado(Procesador):
                 memoria.resultado = leido
 
         destino_salto = None
-        if ejecucion is not None:
+        ex_ocupada = False
+        if ejecucion is not None and ejecucion.ciclos_ex_restantes is not None:
+            # Unidad larga (multiplicador, divisor, FPU) que sigue trabajando: ya calculó.
+            ejecucion.ciclos_ex_restantes -= 1
+            ex_ocupada = ejecucion.ciclos_ex_restantes > 0
+        elif ejecucion is not None:
             ins = ejecucion.instruccion
             a, b, c, adelantamientos = self._operandos_ex(ejecucion, memoria, escritura)
             self.metricas.adelantamientos += adelantamientos
@@ -66,6 +70,8 @@ class Segmentado(Procesador):
                 eventos.extend(("riesgo_datos", "adelantamiento"))
             ejecucion.b = b  # MEM usa el dato de rs2 en los stores.
             ejecucion.resultado = self._calcular(ins, a, b, c)
+            ejecucion.ciclos_ex_restantes = ciclos_ex_segmentado(ins.clase, self.con_forwarding) - 1
+            ex_ocupada = ejecucion.ciclos_ex_restantes > 0
             if ins.clase in ("branch", "jump"):
                 eventos.append("riesgo_control")
                 if ins.clase == "jump" or ejecucion.resultado:
@@ -80,7 +86,14 @@ class Segmentado(Procesador):
 
         siguiente_id = busqueda
         siguiente_ex = None
-        if destino_salto is not None:
+        siguiente_mem = ejecucion
+        if ex_ocupada:
+            # Riesgo estructural: la unidad larga no ha terminado. EX se queda con su
+            # instrucción, MEM recibe una burbuja e IF/ID esperan.
+            self.metricas.stalls += 1
+            eventos.append("stall")
+            siguiente_id, siguiente_ex, siguiente_mem = decodificacion, ejecucion, None
+        elif destino_salto is not None:
             self.pc = destino_salto
             if busqueda is not None or decodificacion is not None:
                 self.metricas.flushes += 1
@@ -101,7 +114,7 @@ class Segmentado(Procesador):
                 self.pc += busqueda.instruccion.tamano
 
         unidades = self._unidades_activas(eventos)
-        self.etapas.update(IF=None, ID=siguiente_id, EX=siguiente_ex, MEM=ejecucion, WB=memoria)
+        self.etapas.update(IF=None, ID=siguiente_id, EX=siguiente_ex, MEM=siguiente_mem, WB=memoria)
         self.metricas.tiempo_ps += self.periodo_ps
         self.terminado = self._es_fin(self.pc) and all(etapa is None for etapa in self.etapas.values())
         return self._instantanea(textos, unidades, tuple(eventos), clases=clases)

@@ -4,6 +4,10 @@
 # crea dependencia con una instrucción que lee t0. Las dependencias reales
 # entre flotantes se resuelven igual que con enteros (stalls o adelantamiento),
 # y fld seguido de uso es un riesgo de carga-uso.
+#
+# Además, la FPU es una unidad larga: cada operación flotante pasa 4 ciclos en
+# EX (latencia de la FPU = 4 veces la ALU), así que los dos segmentados suman
+# 3 stalls estructurales por instrucción flotante, aun con forwarding.
 main:
         lui     a0, %hi(valores)
         addi    a0, a0, %lo(valores)
